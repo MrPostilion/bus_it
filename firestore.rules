@@ -1,0 +1,388 @@
+rules_version = '2';
+
+// =====================================================================================
+// Bus-It Firestore security rules (MVP 1). Owner: Security Engineer. See docs/SECURITY.md.
+//
+// Principles
+//  1. DEFAULT DENY. Nothing is readable unless a match below allows it.
+//  2. NO CLIENT WRITES ANYWHERE (ADR 0004). Every write goes through a callable using the
+//     Admin SDK, which bypasses these rules. There is deliberately no `allow write`,
+//     `allow create`, `allow update` or `allow delete` in this file. Adding one needs a
+//     Security Engineer review and an ADR.
+//  3. Rules are DEFENCE IN DEPTH for reads. Callables independently enforce auth,
+//     permissions (incl. per-user grants/revokes), tenant and state rules.
+//  4. Claims carry only {role, operatorId, cv} (ADR 0005). Rules cannot see per-user
+//     permission grants/revokes, so reads are granted by ROLE using the role defaults in
+//     packages/shared/src/roles.ts, and only where the role holds the matching *read*
+//     permission by default. A revoke of e.g. booking:read is enforced by callables only;
+//     roles whose direct reads must be revocable should read via callables.
+//  5. Staff reads re-check the session against users/{uid} on every request (status
+//     ACTIVE, claimsVersion == cv, role/operator unchanged). This closes the up-to-1-hour
+//     window in which a revoked ID token would otherwise still be accepted by Firestore.
+//  6. Privileged roles (platform roles, OPERATOR_ADMIN, OPERATOR_MANAGER) must have signed
+//     in with a second factor (`firebase.sign_in_second_factor` in the ID token).
+//
+// QUERY CONTRACT for clients (rules are not filters; a query is rejected unless the rule
+// holds for every document it could return):
+//  - Tenant collections: always add where('operatorId', '==', <claims.operatorId>).
+//  - Customer-owned data: where('customerUid'|'holderUid'|'recipientUid', '==', uid).
+//  - Public trips: where('isPublic', '==', true) (search itself is a callable).
+//  - Subcollections (seats, trip events, boarding events, parcel events, payment attempts,
+//    location history) are authorised through the PARENT document, so listening to a
+//    whole subcollection of one parent needs no operatorId filter.
+//  - Collection-group queries are NOT allowed from clients (reports go through callables).
+// =====================================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------ role constants
+    // Mirrors packages/shared/src/roles.ts. Keep in sync.
+    function platformRoles() {
+      return ['PLATFORM_SUPER_ADMIN', 'PLATFORM_SUPPORT'];
+    }
+    function operatorRoles() {
+      return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'TICKET_AGENT', 'PARCEL_AGENT', 'DRIVER', 'CONDUCTOR'];
+    }
+    function mfaRoles() {
+      return ['PLATFORM_SUPER_ADMIN', 'PLATFORM_SUPPORT', 'OPERATOR_ADMIN', 'OPERATOR_MANAGER'];
+    }
+    // Role groups derived from ROLE_PERMISSIONS defaults (read permissions only).
+    function adminRoles() { return ['OPERATOR_ADMIN']; }                                         // audit/ledger/settlement/attempts
+    function managerRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER']; }                  // fleet:read, employee mgmt views, reports, devices
+    function bookingReaderRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'TICKET_AGENT']; }   // booking:read, ticket:read (office)
+    function paymentReaderRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'TICKET_AGENT', 'PARCEL_AGENT']; } // payment:read
+    function routeReaderRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'TICKET_AGENT', 'PARCEL_AGENT']; }   // route:read
+    function parcelReaderRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'PARCEL_AGENT']; }    // parcel:read (crew use the trip parcel manifest callable)
+    function crewRoles() { return ['DRIVER', 'CONDUCTOR']; }
+
+    // ------------------------------------------------------------------ identity helpers
+    function signedIn() {
+      return request.auth != null;
+    }
+    // No role claim = CUSTOMER (claims are only ever set by backend functions).
+    function role() {
+      return request.auth.token.get('role', 'CUSTOMER');
+    }
+    function tokenOperatorId() {
+      return request.auth.token.get('operatorId', null);
+    }
+    function hasSecondFactor() {
+      return request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) is string;
+    }
+    function mfaSatisfied() {
+      return !(role() in mfaRoles()) || hasSecondFactor();
+    }
+
+    // users/{uid} must exist, be ACTIVE and agree with the token (claims versioning).
+    function sessionCurrent() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(path) && sessionMatches(get(path).data);
+    }
+    function sessionMatches(u) {
+      return u.status == 'ACTIVE'
+        && u.claimsVersion == request.auth.token.get('cv', -1)
+        && u.role == role()
+        && u.get('operatorId', null) == tokenOperatorId();
+    }
+
+    // Platform staff: platform role, no operator claim, MFA, current session. Read-only.
+    function isPlatform() {
+      return signedIn()
+        && role() in platformRoles()
+        && tokenOperatorId() == null
+        && mfaSatisfied()
+        && sessionCurrent();
+    }
+
+    // Operator staff whose claim matches opId (cheap claim checks first so cross-tenant
+    // requests are denied before any get()).
+    function isStaffMember(opId) {
+      return signedIn()
+        && role() in operatorRoles()
+        && tokenOperatorId() is string
+        && tokenOperatorId() == opId
+        && mfaSatisfied()
+        && sessionCurrent();
+    }
+
+    // Operator must be ACTIVE or SUSPENDED for its staff to read tenant data. SUSPENDED
+    // blocks sales/scheduling in callables but staff must still operate already-sold trips
+    // and reconcile cash. PENDING_APPROVAL / DEACTIVATED / missing => no access. The path is
+    // built from the TOKEN (never resource.data) so the rule also works for list queries.
+    function operatorReadable() {
+      let path = /databases/$(database)/documents/operators/$(tokenOperatorId());
+      return exists(path) && get(path).data.status in ['ACTIVE', 'SUSPENDED'];
+    }
+
+    function isStaffOf(opId) {
+      return isStaffMember(opId) && operatorReadable();
+    }
+    function isStaffWithRole(opId, roles) {
+      return signedIn() && role() in roles && isStaffOf(opId);
+    }
+    // Any operator staff (any tenant): used for config/qrPublicKeys only.
+    function isAnyStaff() {
+      return signedIn()
+        && role() in operatorRoles()
+        && tokenOperatorId() is string
+        && mfaSatisfied()
+        && sessionCurrent()
+        && operatorReadable();
+    }
+
+    function isOwner(field) {
+      return signedIn() && resource.data.get(field, null) == request.auth.uid;
+    }
+
+    function tripDoc(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId));
+    }
+
+    // =================================================================== explicit deny
+    // Default deny for anything not matched below (documentation; rules are deny-by-default).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =================================================================== identity & tenancy
+
+    // users/{uid}: owner, platform, and OPERATOR_ADMIN/MANAGER for users of their operator.
+    // Writes: F only (profile edits via auth-updateMyProfile; role/claims fields never).
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      // Staff query: where('operatorId', '==', myOperatorId)
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+
+    // operators/{operatorId}: own staff may read their operator doc in ANY status (so the UI
+    // can show "suspended"/"deactivated"); platform reads all. Not public: public fields are
+    // denormalised onto trips (operatorName, operatorLogoPath).
+    match /operators/{operatorId} {
+      allow get: if isStaffMember(operatorId) || isPlatform();
+      allow list: if isPlatform();
+    }
+
+    // operatorEmployees/{uid}: all staff of the operator (crew need names for manifests).
+    // Query: where('operatorId', '==', myOperatorId)
+    match /operatorEmployees/{uid} {
+      allow get, list: if isStaffOf(resource.data.operatorId) || isPlatform();
+    }
+
+    // =================================================================== reference data (public)
+
+    // Public reference data; names/locations appear on tickets and search.
+    match /cities/{cityId} {
+      allow get, list: if true;
+    }
+    match /stations/{stationId} {
+      allow get, list: if true;
+    }
+
+    // config: platformSettings public; qrPublicKeys for signed-in staff (offline validation).
+    // Any other config doc: denied (falls through to default deny).
+    match /config/platformSettings {
+      allow get: if true;
+    }
+    match /config/qrPublicKeys {
+      allow get: if isAnyStaff() || isPlatform();
+    }
+
+    // =================================================================== fleet & routes (tenant)
+
+    match /seatLayouts/{layoutId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+    match /buses/{busId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+    match /routes/{routeId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, routeReaderRoles()) || isPlatform();
+    }
+
+    // =================================================================== trips & inventory
+
+    // trips: public when isPublic (SCHEDULED..ARRIVED; no PII), all staff of the operator,
+    // platform. Public list queries must include where('isPublic', '==', true).
+    // Crew query: where('operatorId','==',op).where('crewUids','array-contains',uid)
+    match /trips/{tripId} {
+      allow get, list: if resource.data.isPublic == true
+        || isStaffOf(resource.data.operatorId)
+        || isPlatform();
+
+      // Seat inventory: public if the parent trip is public (seat-map onSnapshot), staff of
+      // the trip's operator, platform. Authorised via the parent trip so a listener on the
+      // whole subcollection needs no filter. No PII in seat docs.
+      match /seats/{seatLabel} {
+        allow get, list: if tripDoc(tripId).data.isPublic == true
+          || isStaffOf(tripDoc(tripId).data.operatorId)
+          || isPlatform();
+      }
+
+      // Trip events (status changes, assignments, notes): staff of the operator, platform.
+      match /events/{eventId} {
+        allow get, list: if isStaffOf(tripDoc(tripId).data.operatorId) || isPlatform();
+      }
+
+      // Boarding events: managers of the operator, crew assigned to THIS trip, platform.
+      match /boardingEvents/{eventId} {
+        allow get, list: if isStaffWithRole(tripDoc(tripId).data.operatorId, managerRoles())
+          || (isStaffWithRole(tripDoc(tripId).data.operatorId, crewRoles())
+              && request.auth.uid in tripDoc(tripId).data.crewUids)
+          || isPlatform();
+      }
+    }
+
+    // scheduleLocks: server-only (no client read or write). Falls to default deny.
+
+    // seatHolds: the holder (customer or counter agent), office staff, platform.
+    // Customer query: where('holderUid', '==', uid)
+    match /seatHolds/{holdId} {
+      allow get, list: if isOwner('holderUid')
+        || isStaffWithRole(resource.data.operatorId, bookingReaderRoles())
+        || isPlatform();
+    }
+
+    // =================================================================== bookings & tickets
+
+    // bookings: owner (customerUid), booking:read roles, platform. Contains PII.
+    // Customer query: where('customerUid', '==', uid).orderBy('departureAt', 'desc')
+    match /bookings/{bookingId} {
+      allow get, list: if isOwner('customerUid')
+        || isStaffWithRole(resource.data.operatorId, bookingReaderRoles())
+        || isPlatform();
+    }
+
+    // tickets: owner (customerUid; QR rendered client-side), office ticket:read roles,
+    // platform. Conductors use boarding-getManifest / offline manifest callables instead.
+    // Customer query: where('customerUid', '==', uid).orderBy('departureAt', 'desc')
+    match /tickets/{ticketId} {
+      allow get, list: if isOwner('customerUid')
+        || isStaffWithRole(resource.data.operatorId, bookingReaderRoles())
+        || isPlatform();
+    }
+
+    // =================================================================== payments & finance
+
+    // payments: payer (initiatedByUid), payment:read roles, platform.
+    match /payments/{paymentId} {
+      allow get, list: if isOwner('initiatedByUid')
+        || isStaffWithRole(resource.data.operatorId, paymentReaderRoles())
+        || isPlatform();
+
+      // Provider attempts (redacted responses): OPERATOR_ADMIN of the payment's operator,
+      // platform. Authorised via the parent payment.
+      match /attempts/{attemptId} {
+        allow get, list: if isStaffWithRole(
+            get(/databases/$(database)/documents/payments/$(paymentId)).data.operatorId,
+            adminRoles())
+          || isPlatform();
+      }
+    }
+
+    // paymentWebhooks: platform only (financial evidence).
+    match /paymentWebhooks/{webhookId} {
+      allow get, list: if isPlatform();
+    }
+
+    // refunds: OPERATOR_ADMIN (approve) and OPERATOR_MANAGER (request), platform.
+    match /refunds/{refundId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+
+    // cashierShifts: the agent's own shifts, managers, platform.
+    // Agent query: where('operatorId','==',op).where('agentUid','==',uid)
+    match /cashierShifts/{shiftId} {
+      allow get, list: if (isStaffOf(resource.data.operatorId) && resource.data.agentUid == request.auth.uid)
+        || isStaffWithRole(resource.data.operatorId, managerRoles())
+        || isPlatform();
+    }
+
+    // commissionRules: OPERATOR_ADMIN/MANAGER (commission:read), platform.
+    match /commissionRules/{ruleId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+
+    // ledgerEntries: append-only financial records. OPERATOR_ADMIN, platform.
+    match /ledgerEntries/{entryId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, adminRoles()) || isPlatform();
+    }
+
+    // settlementStatements: OPERATOR_ADMIN, platform.
+    match /settlementStatements/{statementId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, adminRoles()) || isPlatform();
+    }
+
+    // dailyStats: report roles of the operator, platform (PLATFORM__date docs: platform only,
+    // because no staff token carries operatorId 'PLATFORM').
+    match /dailyStats/{statId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+
+    // =================================================================== devices & tracking
+
+    match /devices/{deviceId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, managerRoles()) || isPlatform();
+    }
+
+    // tripLocations/{tripId}: latest fix. Public while isPublic (no PII), staff, platform.
+    match /tripLocations/{tripId} {
+      allow get, list: if resource.data.isPublic == true
+        || isStaffOf(resource.data.operatorId)
+        || isPlatform();
+
+      // History: managers of the trip's operator (tracking:fleet.read), platform.
+      // Authorised via the parent TRIP (the latest-fix doc may not exist yet).
+      match /history/{pointId} {
+        allow get, list: if isStaffWithRole(tripDoc(tripId).data.operatorId, managerRoles())
+          || isPlatform();
+      }
+    }
+
+    // =================================================================== parcels
+
+    // parcels: parcel roles of the operator, platform. Contains sender/recipient PII.
+    // Public tracking only via parcels-trackParcel (callable, rate limited).
+    match /parcels/{parcelId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, parcelReaderRoles()) || isPlatform();
+
+      match /events/{eventId} {
+        allow get, list: if isStaffWithRole(
+            get(/databases/$(database)/documents/parcels/$(parcelId)).data.operatorId,
+            parcelReaderRoles())
+          || isPlatform();
+      }
+    }
+
+    // parcelCollections: proof of collection. Parcel roles, platform.
+    match /parcelCollections/{parcelId} {
+      allow get, list: if isStaffWithRole(resource.data.operatorId, parcelReaderRoles()) || isPlatform();
+    }
+
+    // parcelOtps: NEVER readable by any client (OTP hashes). Default deny.
+
+    // =================================================================== notifications
+
+    // notifications: the recipient (inbox), platform.
+    // Customer query: where('recipientUid', '==', uid).orderBy('createdAt', 'desc')
+    match /notifications/{notificationId} {
+      allow get, list: if isOwner('recipientUid') || isPlatform();
+    }
+
+    // pushTokens: server-only. Default deny.
+
+    // =================================================================== platform plumbing
+
+    // auditLogs: NO direct reads, not even platform. Reading audit logs must itself be
+    // audited, so it goes through audit-queryAuditLogs. (Stricter than the schema's
+    // "platform read"; see docs/SECURITY.md §3.4.)
+
+    // supportCases: platform only.
+    match /supportCases/{caseId} {
+      allow get, list: if isPlatform();
+    }
+
+    // idempotencyKeys, outboxEvents, uniqueKeys, rateLimits, scheduleLocks, parcelOtps,
+    // pushTokens, auditLogs: server-only; no client reads or writes. Default deny.
+  }
+}

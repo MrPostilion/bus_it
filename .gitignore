@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+/functions/lib/
+.next/
+out/
+*.tsbuildinfo
+coverage/
+
+# Firebase
+.firebase/
+.emulator-data/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+database-debug.log*
+pubsub-debug.log*
+functions/.runtimeconfig.json
+functions/.secret.local
+
+# Environment and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+
+# Flutter / Dart
+apps/crew-mobile/.dart_tool/
+apps/crew-mobile/build/
+apps/crew-mobile/.flutter-plugins*
+apps/crew-mobile/android/local.properties
+apps/crew-mobile/android/app/google-services.json
+apps/crew-mobile/ios/Runner/GoogleService-Info.plist
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local Claude settings
+.claude/settings.local.json
+
+# Next.js / Playwright
+next-env.d.ts
+playwright-report/
+test-results/

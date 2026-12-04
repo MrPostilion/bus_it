@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1000" viewBox="0 0 1440 1000" role="img" aria-labelledby="title description">
+  <title id="title">Bus-It system architecture</title>
+  <desc id="description">Client applications connect through Firebase Authentication and protected Cloud Functions to Firestore and other Firebase services, with payment, messaging, push, and map integrations.</desc>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#e9eef2" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 10 5 0 10z" fill="#54717d"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #18323d; }
+      .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; fill: #47717a; }
+      .title { font-size: 34px; font-weight: 700; }
+      .subtitle { font-size: 16px; fill: #526a73; }
+      .panel { fill: #ffffff; stroke: #cbd7dc; stroke-width: 1.5; }
+      .panel-title { font-size: 14px; font-weight: 700; letter-spacing: 1px; fill: #41616c; }
+      .card-title { font-size: 16px; font-weight: 700; }
+      .body { font-size: 13px; fill: #526a73; }
+      .small { font-size: 11px; fill: #526a73; }
+      .line { fill: none; stroke: #54717d; stroke-width: 2; marker-end: url(#arrow); }
+      .dashed { stroke-dasharray: 6 6; }
+    </style>
+  </defs>
+
+  <rect width="1440" height="1000" fill="#f5f8f8"/>
+  <rect width="1440" height="1000" fill="url(#grid)" opacity="0.55"/>
+
+  <text x="52" y="54" class="eyebrow">BUS-IT / MVP 1</text>
+  <text x="52" y="98" class="title">System architecture</text>
+  <text x="52" y="128" class="subtitle">Multi-tenant ticketing and parcel platform on Firebase and Google Cloud</text>
+  <rect x="1148" y="55" width="240" height="40" rx="8" fill="#e2f2e7" stroke="#add3b8"/>
+  <circle cx="1168" cy="75" r="5" fill="#228547"/>
+  <text x="1182" y="80" font-size="12" font-weight="700" fill="#24683d">ALL SENSITIVE WRITES SERVER-SIDE</text>
+
+  <rect x="42" y="166" width="290" height="454" rx="12" class="panel"/>
+  <text x="64" y="198" class="panel-title">CLIENT APPLICATIONS</text>
+
+  <rect x="62" y="220" width="250" height="58" rx="8" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="86" cy="249" r="12" fill="#d5e9f3"/>
+  <path d="M81 249h10M86 244v10" stroke="#276785" stroke-width="2"/>
+  <text x="108" y="246" class="card-title">Customer PWA</text>
+  <text x="108" y="264" class="small">Search, booking, tickets, tracking</text>
+
+  <rect x="62" y="290" width="250" height="58" rx="8" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="86" cy="319" r="12" fill="#d5e9f3"/>
+  <path d="M80 323v-8h12v8M83 312h6" fill="none" stroke="#276785" stroke-width="2"/>
+  <text x="108" y="316" class="card-title">Operator web</text>
+  <text x="108" y="334" class="small">Fleet, routes, trips, employees</text>
+
+  <rect x="62" y="360" width="250" height="58" rx="8" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="86" cy="389" r="12" fill="#d5e9f3"/>
+  <path d="M81 384h10v11h-10zM83 387h6M83 390h6" fill="none" stroke="#276785" stroke-width="1.7"/>
+  <text x="108" y="386" class="card-title">Agent web</text>
+  <text x="108" y="404" class="small">Counter sales, parcels, collections</text>
+
+  <rect x="62" y="430" width="250" height="58" rx="8" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="86" cy="459" r="12" fill="#d5e9f3"/>
+  <path d="M80 463v-8l6-4 6 4v8h-4v-5h-4v5z" fill="none" stroke="#276785" stroke-width="1.7"/>
+  <text x="108" y="456" class="card-title">Platform admin</text>
+  <text x="108" y="474" class="small">Operators, finance, audit</text>
+
+  <rect x="62" y="500" width="250" height="58" rx="8" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="86" cy="529" r="12" fill="#d5e9f3"/>
+  <path d="M81 523h10l-1 12h-8zM83 520h6v3" fill="none" stroke="#276785" stroke-width="1.7"/>
+  <text x="108" y="526" class="card-title">Crew mobile</text>
+  <text x="108" y="544" class="small">Boarding, GPS, parcel scans</text>
+
+  <rect x="62" y="574" width="250" height="28" rx="6" fill="#f0f7f3"/>
+  <text x="74" y="592" class="small">Realtime reads: seats, trip location, own tickets</text>
+
+  <rect x="380" y="166" width="270" height="120" rx="12" class="panel"/>
+  <rect x="380" y="166" width="6" height="120" rx="3" fill="#24834b"/>
+  <text x="404" y="198" class="panel-title">IDENTITY</text>
+  <text x="404" y="230" class="card-title">Firebase Authentication</text>
+  <text x="404" y="253" class="body">Phone OTP / email + TOTP MFA</text>
+  <text x="404" y="273" class="body">Custom claims + token version</text>
+
+  <rect x="380" y="330" width="270" height="116" rx="12" class="panel"/>
+  <text x="404" y="362" class="panel-title">TRUSTED ENTRY</text>
+  <text x="404" y="394" class="card-title">HTTPS callable functions</text>
+  <text x="404" y="417" class="body">App Check | auth | permissions | Zod</text>
+  <text x="404" y="436" class="small">Tenant and role checks on every request</text>
+
+  <rect x="380" y="490" width="270" height="116" rx="12" class="panel"/>
+  <text x="404" y="522" class="panel-title">PAYMENT INGRESS</text>
+  <text x="404" y="554" class="card-title">Webhook endpoint</text>
+  <text x="404" y="577" class="body">HMAC + timestamp verification</text>
+  <text x="404" y="596" class="small">Deduplicated provider events</text>
+
+  <rect x="710" y="256" width="300" height="330" rx="14" fill="#0a1f4d" stroke="#07183a" stroke-width="1.5"/>
+  <text x="738" y="292" font-size="13" font-weight="700" letter-spacing="1.2" fill="#a9d8b8">BUSINESS LOGIC</text>
+  <text x="738" y="331" font-size="24" font-weight="700" fill="#ffffff">Cloud Functions</text>
+  <text x="738" y="356" font-size="15" fill="#d2deea">2nd gen | TypeScript | Node 22</text>
+  <rect x="738" y="380" width="244" height="1" fill="#45607f"/>
+  <text x="738" y="412" font-size="14" fill="#ffffff">Modular services + repositories</text>
+  <text x="738" y="440" font-size="14" fill="#ffffff">Transactional inventory + payments</text>
+  <text x="738" y="468" font-size="14" fill="#ffffff">Tickets, boarding, parcels, tracking</text>
+  <text x="738" y="496" font-size="14" fill="#ffffff">Audit, idempotency, tenant enforcement</text>
+  <rect x="738" y="524" width="244" height="34" rx="7" fill="#193867"/>
+  <text x="754" y="546" font-size="12" font-weight="700" fill="#d2deea">REGION  africa-south1</text>
+
+  <rect x="1060" y="166" width="338" height="454" rx="12" class="panel"/>
+  <text x="1084" y="198" class="panel-title">FIREBASE / GOOGLE CLOUD</text>
+
+  <rect x="1082" y="220" width="294" height="78" rx="8" fill="#eaf5ed" stroke="#b6d8bf"/>
+  <circle cx="1108" cy="259" r="13" fill="#cce8d3"/>
+  <path d="M1102 255h12M1102 259h12M1102 263h8" stroke="#277143" stroke-width="1.8"/>
+  <text x="1132" y="251" class="card-title">Cloud Firestore</text>
+  <text x="1132" y="273" class="body">System of record | africa-south1</text>
+  <text x="1094" y="317" class="small">Server transactions; realtime client reads</text>
+
+  <rect x="1082" y="332" width="294" height="58" rx="8" fill="#f2f6f7" stroke="#d5e0e3"/>
+  <text x="1100" y="357" class="card-title">Cloud Storage</text>
+  <text x="1100" y="376" class="small">Logos, photos, generated PDFs and CSVs</text>
+
+  <rect x="1082" y="402" width="294" height="58" rx="8" fill="#f2f6f7" stroke="#d5e0e3"/>
+  <text x="1100" y="427" class="card-title">Cloud Logging</text>
+  <text x="1100" y="446" class="small">Structured logs, correlation IDs, audit sink</text>
+
+  <rect x="1082" y="472" width="294" height="58" rx="8" fill="#f2f6f7" stroke="#d5e0e3"/>
+  <text x="1100" y="497" class="card-title">Secret Manager</text>
+  <text x="1100" y="516" class="small">QR signing keys and provider credentials</text>
+
+  <rect x="1082" y="542" width="294" height="58" rx="8" fill="#fff5e8" stroke="#ecd5b4"/>
+  <text x="1100" y="567" class="card-title">Scheduled functions</text>
+  <text x="1100" y="586" class="small">europe-west1 | expiry, retry, reconciliation</text>
+
+  <rect x="380" y="680" width="1018" height="236" rx="12" class="panel"/>
+  <text x="404" y="714" class="panel-title">EXTERNAL AND DELIVERY INTEGRATIONS</text>
+
+  <rect x="404" y="744" width="220" height="112" rx="9" fill="#fff5e8" stroke="#ecd5b4"/>
+  <circle cx="430" cy="774" r="12" fill="#f5dfc2"/>
+  <path d="M424 774h12M430 768v12" stroke="#8a5a1f" stroke-width="2"/>
+  <text x="452" y="779" class="card-title">Mobile money</text>
+  <text x="424" y="810" class="body">Airtel | MTN | Zamtel</text>
+  <text x="424" y="833" class="small">Mock adapters in MVP</text>
+
+  <rect x="646" y="744" width="220" height="112" rx="9" fill="#f2f6f7" stroke="#d5e0e3"/>
+  <circle cx="672" cy="774" r="12" fill="#dce9ec"/>
+  <path d="M666 771h12v8h-12zM668 768h8" fill="none" stroke="#41616c" stroke-width="1.6"/>
+  <text x="694" y="779" class="card-title">SMS / WhatsApp</text>
+  <text x="666" y="810" class="body">Provider interfaces</text>
+  <text x="666" y="833" class="small">Outbox delivery | mocks in MVP</text>
+
+  <rect x="888" y="744" width="220" height="112" rx="9" fill="#f2f6f7" stroke="#d5e0e3"/>
+  <circle cx="914" cy="774" r="12" fill="#dce9ec"/>
+  <path d="M908 778v-8h12v8zM911 773h6" fill="none" stroke="#41616c" stroke-width="1.6"/>
+  <text x="936" y="779" class="card-title">Push notifications</text>
+  <text x="908" y="810" class="body">Firebase Cloud Messaging</text>
+  <text x="908" y="833" class="small">Delivered from notification outbox</text>
+
+  <rect x="1130" y="744" width="244" height="112" rx="9" fill="#edf5fa" stroke="#c6dbe7"/>
+  <circle cx="1156" cy="774" r="12" fill="#d5e9f3"/>
+  <path d="M1151 779l4-11 5 11-5-3z" fill="none" stroke="#276785" stroke-width="1.6"/>
+  <text x="1178" y="779" class="card-title">Map tiles</text>
+  <text x="1150" y="810" class="body">Licensed tile provider</text>
+  <text x="1150" y="833" class="small">Rendered in web and crew maps</text>
+
+  <path d="M332 248H380" class="line"/>
+  <text x="339" y="236" class="small">sign in</text>
+  <path d="M515 286V330" class="line"/>
+  <text x="526" y="313" class="small">ID token + claims</text>
+  <path d="M332 390H380" class="line"/>
+  <text x="339" y="378" class="small">requests</text>
+  <path d="M650 388H710" class="line"/>
+  <path d="M650 548H680V458H710" class="line"/>
+  <text x="658" y="535" class="small">verified event</text>
+
+  <path d="M1010 310H1060" class="line"/>
+  <path d="M1060 271H1038V284H1010" class="line"/>
+  <text x="1016" y="251" class="small">read / write</text>
+  <path d="M1010 388H1060" class="line"/>
+  <path d="M1010 430H1060" class="line"/>
+  <path d="M1010 472H1060" class="line"/>
+  <path d="M1060 571H1038V562H1010" class="line dashed"/>
+
+  <path d="M850 586V642H514V744" class="line"/>
+  <text x="650" y="634" class="small">initiate / query / refund</text>
+  <path d="M872 586V660H756V744" class="line"/>
+  <text x="878" y="651" class="small">outbox</text>
+  <path d="M894 586V672H998V744" class="line"/>
+  <path d="M312 575H352V652H1252V744" class="line dashed"/>
+  <text x="370" y="644" class="small">Client map tile requests</text>
+
+  <text x="52" y="962" class="small">Data region: africa-south1  |  Scheduled jobs: europe-west1  |  All monetary values stored as integer ngwee</text>
+</svg>

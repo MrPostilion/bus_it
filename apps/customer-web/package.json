@@ -1,0 +1,36 @@
+{
+  "name": "@bus-it/customer-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3002",
+    "build": "next build",
+    "start": "next start -p 3002",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@bus-it/api-client": "0.1.0",
+    "@bus-it/shared": "0.1.0",
+    "@bus-it/ui": "0.1.0",
+    "@tanstack/react-query": "^5.108.0",
+    "lucide-react": "^1.87.0",
+    "next": "^16.5.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-hook-form": "^7.60.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@types/node": "^22.20.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "autoprefixer": "^10.4.0",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^3.4.17",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

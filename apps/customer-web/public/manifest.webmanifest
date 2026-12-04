@@ -1,0 +1,49 @@
+{
+  "name": "Bus-It",
+  "short_name": "Bus-It",
+  "description": "Book bus tickets across Zambia. Search departures, pick seats and pay.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#0A1F4D",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["travel", "navigation"],
+  "icons": [
+    {
+      "src": "/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Search trips",
+      "short_name": "Search",
+      "url": "/",
+      "description": "Find a departure"
+    },
+    {
+      "name": "My booking",
+      "short_name": "Booking",
+      "url": "/bookings",
+      "description": "Retrieve a booking by reference"
+    }
+  ]
+}

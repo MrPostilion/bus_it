@@ -1,0 +1,15 @@
+node_modules
+dist
+functions/lib
+.next
+coverage
+apps/crew-mobile
+package-lock.json
+docs/MASTER_PROMPT.md
+docs/brand
+functions/dist
+.emulator-data
+next-env.d.ts
+*.tsbuildinfo
+playwright-report
+test-results

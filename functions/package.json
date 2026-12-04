@@ -1,0 +1,33 @@
+{
+  "name": "@bus-it/functions",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bus-It backend: Cloud Functions for Firebase (2nd gen) modular monolith",
+  "type": "module",
+  "main": "dist/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node esbuild.config.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "bootstrap:super-admin": "node scripts/bootstrap-super-admin.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^14.5.0",
+    "firebase-functions": "^7.4.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@bus-it/shared": "0.1.0",
+    "@types/node": "^22.20.0",
+    "esbuild": "^0.28.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

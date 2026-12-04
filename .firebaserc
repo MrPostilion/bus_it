@@ -1,0 +1,16 @@
+{
+  "projects": {
+    "default": "bus-it-dev",
+    "dev": "bus-it-dev"
+  },
+  "targets": {
+    "bus-it-dev": {
+      "hosting": {
+        "customer-web": ["bus-it-dev-customer"],
+        "operator-web": ["bus-it-dev-operator"],
+        "agent-web": ["bus-it-dev-agent"],
+        "platform-admin": ["bus-it-dev-admin"]
+      }
+    }
+  }
+}

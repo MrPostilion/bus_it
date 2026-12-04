@@ -1,0 +1,27 @@
+{
+  "name": "@bus-it/seed",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Bus-It demo data seeder. Writes synthetic Zambian demo data to the Firebase EMULATORS only.",
+  "type": "module",
+  "bin": {
+    "bus-it-seed": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "seed:dry": "npm run build && node dist/cli.js --dry-run",
+    "seed": "npm run build && node dist/cli.js"
+  },
+  "dependencies": {
+    "@bus-it/shared": "0.1.0",
+    "firebase-admin": "^14.5.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.0",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

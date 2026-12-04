@@ -1,0 +1,52 @@
+{
+  "functions": [
+    {
+      "source": "functions/dist",
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", "*.log"],
+      "predeploy": ["npm run build:functions"]
+    }
+  ],
+  "firestore": {
+    "database": "(default)",
+    "location": "africa-south1",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "hosting": [
+    {
+      "target": "customer-web",
+      "source": "apps/customer-web",
+      "frameworksBackend": { "region": "africa-south1" }
+    },
+    {
+      "target": "operator-web",
+      "source": "apps/operator-web",
+      "frameworksBackend": { "region": "africa-south1" }
+    },
+    {
+      "target": "agent-web",
+      "source": "apps/agent-web",
+      "frameworksBackend": { "region": "africa-south1" }
+    },
+    {
+      "target": "platform-admin",
+      "source": "apps/platform-admin",
+      "frameworksBackend": { "region": "africa-south1" }
+    }
+  ],
+  "emulators": {
+    "singleProjectMode": true,
+    "auth": { "port": 9099 },
+    "functions": { "port": 5001 },
+    "firestore": { "port": 8080 },
+    "storage": { "port": 9199 },
+    "eventarc": { "port": 9299 },
+    "hosting": { "port": 5000 },
+    "ui": { "enabled": true, "port": 4000 }
+  }
+}

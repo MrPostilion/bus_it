@@ -1,0 +1,163 @@
+rules_version = '2';
+
+// =====================================================================================
+// Bus-It Cloud Storage security rules (MVP 1). Owner: Security Engineer. See docs/SECURITY.md §3.6.
+//
+// DEFAULT DENY. Every tenant file lives under operators/{operatorId}/... so the tenant is
+// part of the path and is checked against the caller's claims.
+//
+// Path layout
+//   operators/{operatorId}/logo/{file}                public read; OPERATOR_ADMIN (own, ACTIVE
+//                                                     operator) or PLATFORM_SUPER_ADMIN write;
+//                                                     png/jpeg/webp only, <= 1 MiB (no SVG: XSS)
+//   operators/{operatorId}/busPhotos/{file}           staff read; OPERATOR_ADMIN/MANAGER create
+//   operators/{operatorId}/parcelPhotos/{file}        parcel roles read + create-only; never public
+//   operators/{operatorId}/parcelSignatures/{file}    parcel roles read + create-only; never public
+//   operators/{operatorId}/tickets/{ticketId}.pdf     SERVER ONLY; clients get 15-min signed URLs
+//   operators/{operatorId}/exports/**                 SERVER ONLY; signed URLs
+//   operators/{operatorId}/settlements/**             SERVER ONLY; signed URLs
+//
+// Evidence files (parcel photos, signatures) are create-only: no overwrite, no delete, and
+// customMetadata.uploadedBy must equal the uploader's uid. The callable that references a
+// path (parcels-registerParcel.photoPath, parcels-collectParcel.signaturePath,
+// fleet-createBus.photoPath, operators-updateOperator.logoPath) MUST verify the path prefix
+// is operators/{callerTenant}/<kind>/ and that the object exists.
+//
+// Sessions are re-checked against Firestore users/{uid} (cross-service rules) exactly as in
+// firestore.rules: ACTIVE, claimsVersion == cv, role/operator unchanged; MFA for privileged
+// roles.
+// =====================================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ------------------------------------------------------------------ helpers
+    function platformRoles() {
+      return ['PLATFORM_SUPER_ADMIN', 'PLATFORM_SUPPORT'];
+    }
+    function operatorRoles() {
+      return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'TICKET_AGENT', 'PARCEL_AGENT', 'DRIVER', 'CONDUCTOR'];
+    }
+    function mfaRoles() {
+      return ['PLATFORM_SUPER_ADMIN', 'PLATFORM_SUPPORT', 'OPERATOR_ADMIN', 'OPERATOR_MANAGER'];
+    }
+    function managerRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER']; }
+    function parcelRoles() { return ['OPERATOR_ADMIN', 'OPERATOR_MANAGER', 'PARCEL_AGENT']; }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function role() {
+      return request.auth.token.get('role', 'CUSTOMER');
+    }
+    function tokenOperatorId() {
+      return request.auth.token.get('operatorId', null);
+    }
+    function mfaSatisfied() {
+      return !(role() in mfaRoles())
+        || request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) is string;
+    }
+    function sessionCurrent() {
+      let path = /databases/(default)/documents/users/$(request.auth.uid);
+      return firestore.exists(path) && sessionMatches(firestore.get(path).data);
+    }
+    function sessionMatches(u) {
+      return u.status == 'ACTIVE'
+        && u.claimsVersion == request.auth.token.get('cv', -1)
+        && u.role == role()
+        && u.get('operatorId', null) == tokenOperatorId();
+    }
+    function operatorStatusIn(statuses) {
+      let path = /databases/(default)/documents/operators/$(tokenOperatorId());
+      return firestore.exists(path) && firestore.get(path).data.status in statuses;
+    }
+
+    function isPlatform() {
+      return signedIn()
+        && role() in platformRoles()
+        && tokenOperatorId() == null
+        && mfaSatisfied()
+        && sessionCurrent();
+    }
+    function isSuperAdmin() {
+      return isPlatform() && role() == 'PLATFORM_SUPER_ADMIN';
+    }
+    // Staff of opId with one of `roles`, operator in one of `statuses`.
+    function isStaff(opId, roles, statuses) {
+      return signedIn()
+        && role() in roles
+        && tokenOperatorId() is string
+        && tokenOperatorId() == opId
+        && mfaSatisfied()
+        && sessionCurrent()
+        && operatorStatusIn(statuses);
+    }
+    function readableStatuses() { return ['ACTIVE', 'SUSPENDED']; }
+
+    // ------------------------------------------------------------------ upload constraints
+    function isImage() {
+      return request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+    function maxBytes(n) {
+      return request.resource.size > 0 && request.resource.size <= n;
+    }
+    // Random upload ids only (no user-controlled names, no path tricks).
+    function safeName(name) {
+      return name.matches('[A-Za-z0-9_-]{8,64}[.](png|jpg|jpeg|webp)');
+    }
+    function uploadedBySelf() {
+      return request.resource.metadata != null
+        && request.resource.metadata.get('uploadedBy', '') == request.auth.uid;
+    }
+
+    // =================================================================== default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // =================================================================== operator logos
+    match /operators/{operatorId}/logo/{fileName} {
+      allow read: if true;
+      allow create, update: if (isStaff(operatorId, ['OPERATOR_ADMIN'], ['ACTIVE']) || isSuperAdmin())
+        && safeName(fileName)
+        && isImage()
+        && maxBytes(1024 * 1024);
+      allow delete: if isStaff(operatorId, ['OPERATOR_ADMIN'], ['ACTIVE']) || isSuperAdmin();
+    }
+
+    // =================================================================== bus photos
+    match /operators/{operatorId}/busPhotos/{fileName} {
+      allow read: if isStaff(operatorId, operatorRoles(), readableStatuses()) || isPlatform();
+      allow create: if isStaff(operatorId, managerRoles(), ['ACTIVE'])
+        && safeName(fileName)
+        && isImage()
+        && maxBytes(2 * 1024 * 1024)
+        && uploadedBySelf();
+    }
+
+    // =================================================================== parcel evidence
+    // Parcel photos: taken at registration (operator must be ACTIVE to register).
+    match /operators/{operatorId}/parcelPhotos/{fileName} {
+      allow read: if isStaff(operatorId, parcelRoles(), readableStatuses()) || isPlatform();
+      allow create: if isStaff(operatorId, parcelRoles(), ['ACTIVE'])
+        && safeName(fileName)
+        && isImage()
+        && maxBytes(5 * 1024 * 1024)
+        && uploadedBySelf();
+    }
+
+    // Proof-of-collection signatures: collection of already-accepted parcels continues while
+    // an operator is SUSPENDED, so ACTIVE or SUSPENDED.
+    match /operators/{operatorId}/parcelSignatures/{fileName} {
+      allow read: if isStaff(operatorId, parcelRoles(), readableStatuses()) || isPlatform();
+      allow create: if isStaff(operatorId, parcelRoles(), readableStatuses())
+        && safeName(fileName)
+        && isImage()
+        && maxBytes(512 * 1024)
+        && uploadedBySelf();
+    }
+
+    // tickets/, exports/, settlements/ and anything else: server-only (Admin SDK) and
+    // served through short-lived signed URLs from callables. Default deny above.
+  }
+}
