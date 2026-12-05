@@ -1,18 +1,24 @@
 /**
- * DEV ONLY: creates test staff logins (one OPERATOR_ADMIN and one TICKET_AGENT per seeded
- * operator) on busit-zm-dev through the real operators.inviteEmployee service, so claims,
- * users/operatorEmployees docs and audit entries are written exactly as the callable would.
+ * DEV ONLY: creates test staff logins on busit-zm-dev through the real
+ * operators.inviteEmployee service, so claims, users/operatorEmployees docs and audit entries are
+ * written exactly as the callable would.
+ *   default: one OPERATOR_ADMIN and one TICKET_AGENT per active operator (email + password).
+ *   --crew:  one DRIVER and one CONDUCTOR per operator (phone OTP). Their numbers are registered
+ *            as Firebase Auth *test phone numbers* with a fixed code, so no SMS is ever sent.
+ *            Firebase allows at most 10 test numbers per project.
  *
  * Not an endpoint and never bundled into functions/dist. Run with Application Default Credentials:
  *
- *   node scripts/dev-staff.mjs --project busit-zm-dev --confirm busit-zm-dev [--out <file>]
+ *   node scripts/dev-staff.mjs --project busit-zm-dev --confirm busit-zm-dev [--crew] [--out <file>]
  *
  * (scripts/dev-staff.mjs bundles and runs this file.) Emails use the reserved `.test` domain, so
- * nothing is ever delivered; a random password is set on each newly created account and written
- * only to the --out file (default: ~/busit-dev-staff-credentials.txt, outside the repo). Existing accounts are skipped and their passwords left unchanged.
+ * nothing is ever delivered; a random password is set on each newly created account. Passwords and
+ * codes are written only to the --out file, which is appended to (default:
+ * ~/busit-dev-staff-credentials.txt or ~/busit-dev-crew-credentials.txt, outside the repo).
+ * Existing accounts are skipped and their passwords/codes left unchanged.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -22,6 +28,7 @@ import {
   type InviteEmployeeInput,
 } from '@bus-it/shared';
 import { NON_PRODUCTION_PROJECTS, PRODUCTION_PROJECT_PATTERN } from '../src/lib/config.js';
+import { applicationDefault } from 'firebase-admin/app';
 import { adminAuth, db } from '../src/lib/firebase.js';
 import { createLogger } from '../src/lib/logger.js';
 import { defaultDeps, type ServiceCtx } from '../src/lib/service-kit.js';
@@ -43,6 +50,44 @@ function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   const v = i >= 0 ? process.argv[i + 1] : undefined;
   return v && !v.startsWith('--') ? v : undefined;
+}
+
+/** Crew test numbers: +260 97 000 01NN (valid Zambian mobile format; registered as test numbers). */
+const crewPhone = (n: number): string => `+2609700001${String(n).padStart(2, '0')}`;
+const MAX_TEST_NUMBERS = 10;
+
+/** Merges Auth test phone numbers (Identity Toolkit admin API) and returns the full map. */
+async function ensureTestPhoneNumbers(
+  project: string,
+  wanted: readonly string[],
+): Promise<Record<string, string>> {
+  const { access_token } = await applicationDefault().getAccessToken();
+  const url = `https://identitytoolkit.googleapis.com/admin/v2/projects/${project}/config`;
+  const headers = {
+    Authorization: `Bearer ${access_token}`,
+    'x-goog-user-project': project,
+    'Content-Type': 'application/json',
+  };
+  const res = await fetch(url, { headers });
+  if (!res.ok) fail(`reading Auth config failed: HTTP ${res.status}`);
+  const cfg = (await res.json()) as {
+    signIn?: { phoneNumber?: { testPhoneNumbers?: Record<string, string> } };
+  };
+  const current = { ...(cfg.signIn?.phoneNumber?.testPhoneNumbers ?? {}) };
+  const missing = wanted.filter((n) => !(n in current));
+  if (missing.length === 0) return current;
+  if (Object.keys(current).length + missing.length > MAX_TEST_NUMBERS) {
+    fail(`would exceed Firebase's ${MAX_TEST_NUMBERS} test phone numbers`);
+  }
+  for (const n of missing) current[n] = String(100000 + (randomBytes(4).readUInt32BE() % 900000));
+  const patch = await fetch(`${url}?updateMask=signIn.phoneNumber.testPhoneNumbers`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ signIn: { phoneNumber: { testPhoneNumbers: current } } }),
+  });
+  if (!patch.ok) fail(`updating Auth test phone numbers failed: HTTP ${patch.status}`);
+  out(`registered ${missing.length} Auth test phone number(s)`);
+  return current;
 }
 
 /** 18 chars from an unambiguous alphabet plus required character classes. */
@@ -70,7 +115,10 @@ async function main(): Promise<void> {
   }
   process.env.GCLOUD_PROJECT = project;
   process.env.BUSIT_ENV = 'dev';
-  const outFile = arg('out') ?? join(homedir(), 'busit-dev-staff-credentials.txt');
+  const crew = process.argv.includes('--crew');
+  const outFile =
+    arg('out') ??
+    join(homedir(), crew ? 'busit-dev-crew-credentials.txt' : 'busit-dev-staff-credentials.txt');
 
   const admins = await db()
     .collection('users')
@@ -102,11 +150,52 @@ async function main(): Promise<void> {
   if (operators.empty) fail('no active operators; run the seed first');
 
   const lines: string[] = [
-    `Bus-It DEV test staff on ${project} (created ${new Date().toISOString()})`,
-    'Emails are not real (.test); nothing is delivered. Do not reuse these passwords anywhere.',
+    `Bus-It DEV test ${crew ? 'crew' : 'staff'} on ${project} (run ${new Date().toISOString()})`,
+    crew
+      ? 'Phone sign-in with Firebase test numbers: no SMS is sent; enter the fixed code shown.'
+      : 'Emails are not real (.test); nothing is delivered. Do not reuse these passwords anywhere.',
     '',
   ];
   const deps = defaultDeps();
+
+  if (crew) {
+    const plan = operators.docs.flatMap((op, i) => [
+      { op, role: Role.DRIVER, label: 'Driver', phone: crewPhone(i * 2 + 1) },
+      { op, role: Role.CONDUCTOR, label: 'Conductor', phone: crewPhone(i * 2 + 2) },
+    ]);
+    const codes = await ensureTestPhoneNumbers(
+      project!,
+      plan.map((p) => p.phone),
+    );
+    for (const p of plan) {
+      const name = String(p.op.get('name') ?? p.op.id).replace(/ \(Demo\) Limited$/, '');
+      const existing = await adminAuth()
+        .getUserByPhoneNumber(p.phone)
+        .catch(() => null);
+      if (existing) {
+        out(`skip   ${p.phone} (already exists)`);
+      } else {
+        await inviteEmployee(
+          deps,
+          ctx,
+          inviteEmployeeInput.parse({
+            targetOperatorId: p.op.id,
+            role: p.role,
+            displayName: `${name} ${p.label} (Demo)`,
+            phoneE164: p.phone,
+            idempotencyKey: randomUUID(),
+          }),
+        );
+        out(`create ${p.phone} ${p.role}`);
+      }
+      lines.push(
+        `${p.op.id.padEnd(12)} ${p.role.padEnd(10)} ${p.phone}  code ${codes[p.phone] ?? '?'}`,
+      );
+    }
+    appendFileSync(outFile, `${lines.join('\n')}\n\n`, { mode: 0o600 });
+    out(`codes written to ${outFile}`);
+    return;
+  }
 
   for (const op of operators.docs) {
     const slug = op.id.replace(/^op-/, '');
@@ -144,7 +233,7 @@ async function main(): Promise<void> {
       lines.push(`${op.id}  ${p.role.padEnd(15)} ${p.email}  ${pw}`);
     }
   }
-  writeFileSync(outFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+  appendFileSync(outFile, `${lines.join('\n')}\n\n`, { mode: 0o600 });
   out(`credentials written to ${outFile}`);
 }
 
