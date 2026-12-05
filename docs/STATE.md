@@ -1,17 +1,28 @@
 # Bus-It — Session State / Handoff
 
-Written 2026-12-04 so a new session can resume without re-deriving anything.
+Written 2026-12-04, updated 2026-12-05, so a new session can resume without re-deriving anything.
 Read this first, then `docs/CHECKLIST.md` (the itemised ledger) and `TASKS.md`.
+
+## Scope decision (product owner, 2026-12-05)
+
+**No app development for now.** Do not build or extend `apps/*` (web apps or the Flutter crew app)
+until the product owner says so. Work is limited to the backend, shared contract, rules, tests,
+reviews and docs.
 
 ## Where the build stands
 
-| Area             | State                                         |
-| ---------------- | --------------------------------------------- |
-| Weeks 1–2        | Complete and verified                         |
-| Week 3 payments  | Complete (6 callables + webhook + QR signing) |
-| Week 3 ticketing | Complete (4 callables)                        |
-| Week 3 boarding  | Complete (6 callables)                        |
-| Week 4–6         | Not started                                   |
+All 88 registered callables are implemented (verified 2026-12-05 by matching `CALLABLES` against
+the `callable(...)` handlers). Three fail closed with `NOT_IMPLEMENTED`: ticket PDF, report export,
+mobile-money parcel payment.
+
+| Area                                 | State                                                                                      |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Weeks 1–2                            | Complete and verified (45 callables)                                                       |
+| Week 3 payments, ticketing, boarding | Backend complete (16 callables + webhook + QR signing)                                     |
+| Week 4 tracking + trip operations    | Backend complete (7 callables); Flutter crew app not started                               |
+| Week 5 parcels                       | Backend complete (8 callables); label PDF and scan UIs open                                |
+| Week 6 reporting, audit, settlements | Backend complete (12 callables); dashboards, k6, deploy open                               |
+| Payment review (Opus)                | Done 2026-12-05: `docs/reviews/PAYMENT_REVIEW.md` — 3 Critical, 11 High; fixes not started |
 
 ## Running locally (verified 2026-12-04)
 
@@ -45,7 +56,7 @@ scripts. Four Turbopack dev servers at once can exhaust memory; operator-web nee
 | `npm run lint`         | pass — 0 problems                                                                              |
 | `npm run format:check` | pass                                                                                           |
 | `npm test`             | pass — **375 tests** (functions 248, shared 63, operator-web 20, ui 19, seed 18, api-client 7) |
-| `npm run test:rules`   | **pass — 4 files, 2261 tests, 0 failed** (emulator, Firestore 8086)                            |
+| `npm run test:rules`   | **pass — 4 files, 2261 tests, 0 failed, 0 unhandled errors** (re-run 2026-12-05)               |
 
 ## Rules tests: green
 
@@ -75,7 +86,9 @@ emulator). Output is buffered until the end, so no progress appears while it run
   - `firebase.emulators.json` — local emulator run (auth, firestore, storage, functions).
   - `firebase.rules-test.json` — minimal config for rules tests only; avoids the
     `webframeworks` experiment error that the hosting block in `firebase.json` triggers.
-- Git identity is now configured (`MrPostilion`). **Do not commit** — the user has said so.
+- Git identity is configured for this repo (`MrPostilion`, GitHub noreply email). Remote:
+  `https://github.com/MrPostilion/bus_it` (private, `main`). Commit and push only when the
+  product owner asks.
 
 ## Running the stack for a demo
 

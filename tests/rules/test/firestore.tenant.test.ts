@@ -364,10 +364,11 @@ describe.each(CASES)('$name', (c) => {
 
   for (const p of [personas.superAdmin, personas.support]) {
     it(`${p.claims?.role} ${c.platform ? 'CAN' : 'cannot'} get and list`, async () => {
-      const g = getDoc(ctxAs(env, p), c.doc(OP_A));
-      const l = listDocs(ctxAs(env, p), c.coll(OP_A));
-      await (c.platform ? assertSucceeds(g) : assertFails(g));
-      await (c.platform ? assertSucceeds(l) : assertFails(l));
+      // Await each request as it is made: starting both first leaves the second
+      // rejection unobserved while the first is awaited (unhandled rejection).
+      const assert = c.platform ? assertSucceeds : assertFails;
+      await assert(getDoc(ctxAs(env, p), c.doc(OP_A)));
+      await assert(listDocs(ctxAs(env, p), c.coll(OP_A)));
     });
   }
 
