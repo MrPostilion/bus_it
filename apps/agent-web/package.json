@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3001",
-    "build": "npm --prefix ../.. run build -w @bus-it/shared && next build",
+    "build": "npm --prefix ../.. run build -w @bus-it/shared && next build && node ../../scripts/normalize-standalone.mjs",
     "start": "next start -p 3001",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",
