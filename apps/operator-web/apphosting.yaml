@@ -1,0 +1,69 @@
+# Firebase App Hosting config for operator-web, dev backend (busit-zm-dev).
+# Backend root directory: apps/operator-web. Region: europe-west4 (africa-south1 is not offered).
+# Staff app: TOTP MFA required for privileged roles.
+# Firebase web config values are public identifiers, not secrets. Never put secrets here;
+# use `secret:` references to Cloud Secret Manager instead.
+
+runConfig:
+  minInstances: 0
+  maxInstances: 2
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+env:
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: 'AIzaSyCRgpiK1VHLq5Ko-hwfMWGC9g_MMNgWOiE'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: 'busit-zm-dev.firebaseapp.com'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: 'busit-zm-dev'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: 'busit-zm-dev.firebasestorage.app'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: '535421747880'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: '1:535421747880:web:95cb566bdc0d3ba991b89d'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_FUNCTIONS_REGION
+    value: 'africa-south1'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_USE_EMULATORS
+    value: 'false'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_REQUIRE_STAFF_MFA
+    value: 'true'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_APPCHECK_DEBUG
+    value: 'false'
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_APP_NAME
+    value: 'Bus-It'
+    availability:
+      - BUILD
+      - RUNTIME
