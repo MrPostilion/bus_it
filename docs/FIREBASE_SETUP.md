@@ -35,7 +35,8 @@ in Git Bash. The CLI is not installed globally.
 | Secret `QR_SIGNING_KEY` (Ed25519, PKCS#8 PEM)    | ✅               | ✅                | generated in memory, piped to `functions:secrets:set --data-file -`; never written to disk         |
 | Secret `QR_KEY_ID`                               | ✅ `dev-2026-12` | ✅ `prod-2026-12` | `functions:secrets:set`                                                                            |
 | Storage bucket created, `storage.rules` deployed | ✅               | ✅                | console (product owner) + `deploy --only storage`, 2026-12-05                                      |
-| Auth: Identity Platform, Phone, Email, TOTP      | ✅               | ✅                | console (product owner, 2026-12-05; not verifiable from the CLI)                                   |
+| Auth: Identity Platform, Phone, Email            | ✅               | ⚠️ Phone only     | console (product owner, 2026-12-05); checked via Identity Toolkit admin API 2026-12-05             |
+| Auth: MFA with TOTP provider enabled             | ✅               | ❌ MFA disabled   | dev: admin API `PATCH config?updateMask=mfa` (TOTP, adjacentIntervals 5), 2026-12-05               |
 
 Dev and prod have **different** QR keys, so a dev ticket never validates in prod. Both stored keys were
 checked to parse as Ed25519 without printing them.
@@ -46,7 +47,9 @@ checked to parse as Ed25519 without printing them.
 
 1. **Auth authorized domains** — add the hosting domains when apps are deployed (paused).
    Phone sign-in SMS is billed per message; check Zambia (+260) coverage and pricing.
-2. _(Storage and Auth set up 2026-12-05.)_
+2. _(Storage and Auth set up 2026-12-05.)_ **Prod Auth before go-live:** enable Email/Password sign-in
+   and MFA with the TOTP provider (dev has both). Without TOTP, staff cannot enrol and every staff
+   sign-in fails, because `REQUIRE_STAFF_MFA=true`.
 3. **Budget alerts** — https://console.cloud.google.com/billing → Budgets & alerts, one per project
    (suggested US$25/month dev, US$50/month prod; email at 50/90/100%). Alerts do not cap spending.
 4. **App Check** — register reCAPTCHA Enterprise (web) and Play Integrity (Android) when the apps
