@@ -24,6 +24,8 @@ functions/.secret.local
 .env
 .env.*
 !.env.example
+# Per-project non-secret function params (BUSIT_ENV etc.)
+!functions/.env.busit-zm-*
 *.pem
 *.key
 service-account*.json
