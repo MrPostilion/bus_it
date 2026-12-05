@@ -20,5 +20,7 @@ export * as boarding from './modules/boarding/index.js';
 export * as tracking from './modules/tracking/index.js';
 export * as parcels from './modules/parcels/index.js';
 export * as notifications from './modules/notifications/index.js';
+export * as reporting from './modules/reporting/index.js';
+export * as audit from './modules/audit/index.js';
 export { releaseExpiredHolds, onSeatWritten } from './modules/inventory/background.js';
 export { reconcilePending } from './modules/payments/background.js';
