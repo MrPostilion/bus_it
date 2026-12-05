@@ -24,19 +24,19 @@ in Git Bash. The CLI is not installed globally.
 
 ## Done
 
-| Step                                             | Dev              | Prod              | How                                                                                                |
-| ------------------------------------------------ | ---------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
-| Project created, Firebase added                  | ✅               | ✅                | `firebase projects:create`                                                                         |
-| Blaze plan + billing account                     | ✅               | ✅                | console (product owner)                                                                            |
-| Firestore API enabled                            | ✅               | ✅                | enabled by the first `firestore:rules` deploy                                                      |
-| Firestore database, `africa-south1`, PITR on     | ✅               | ✅                | `firestore:databases:create "(default)" --location africa-south1 --point-in-time-recovery ENABLED` |
-| `firestore.rules` deployed                       | ✅               | ✅                | `deploy --only firestore:rules`                                                                    |
-| `firestore.indexes.json` deployed (91 indexes)   | ✅               | ✅                | `deploy --only firestore:indexes` — indexes build asynchronously                                   |
-| Secret `QR_SIGNING_KEY` (Ed25519, PKCS#8 PEM)    | ✅               | ✅                | generated in memory, piped to `functions:secrets:set --data-file -`; never written to disk         |
-| Secret `QR_KEY_ID`                               | ✅ `dev-2026-12` | ✅ `prod-2026-12` | `functions:secrets:set`                                                                            |
-| Storage bucket created, `storage.rules` deployed | ✅               | ✅                | console (product owner) + `deploy --only storage`, 2026-12-05                                      |
-| Auth: Identity Platform, Phone, Email            | ✅               | ⚠️ Phone only     | console (product owner, 2026-12-05); checked via Identity Toolkit admin API 2026-12-05             |
-| Auth: MFA with TOTP provider enabled             | ✅               | ❌ MFA disabled   | dev: admin API `PATCH config?updateMask=mfa` (TOTP, adjacentIntervals 5), 2026-12-05               |
+| Step                                             | Dev              | Prod              | How                                                                                                                  |
+| ------------------------------------------------ | ---------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Project created, Firebase added                  | ✅               | ✅                | `firebase projects:create`                                                                                           |
+| Blaze plan + billing account                     | ✅               | ✅                | console (product owner)                                                                                              |
+| Firestore API enabled                            | ✅               | ✅                | enabled by the first `firestore:rules` deploy                                                                        |
+| Firestore database, `africa-south1`, PITR on     | ✅               | ✅                | `firestore:databases:create "(default)" --location africa-south1 --point-in-time-recovery ENABLED`                   |
+| `firestore.rules` deployed                       | ✅ 2026-12-05    | ❌ no release     | Earlier deploys were no-ops: `firebase.json` lost its `firestore` block in 1f90c73. Dev had a deny-all ruleset       |
+| `firestore.indexes.json` deployed (91 indexes)   | ✅ 2026-12-05    | ❌ 0 live         | Same cause; fixed in `firebase.json`, dev redeployed with `deploy --only firestore`. Verify with `firestore:indexes` |
+| Secret `QR_SIGNING_KEY` (Ed25519, PKCS#8 PEM)    | ✅               | ✅                | generated in memory, piped to `functions:secrets:set --data-file -`; never written to disk                           |
+| Secret `QR_KEY_ID`                               | ✅ `dev-2026-12` | ✅ `prod-2026-12` | `functions:secrets:set`                                                                                              |
+| Storage bucket created, `storage.rules` deployed | ✅               | ✅                | console (product owner) + `deploy --only storage`, 2026-12-05                                                        |
+| Auth: Identity Platform, Phone, Email            | ✅               | ⚠️ Phone only     | console (product owner, 2026-12-05); checked via Identity Toolkit admin API 2026-12-05                               |
+| Auth: MFA with TOTP provider enabled             | ✅               | ❌ MFA disabled   | dev: admin API `PATCH config?updateMask=mfa` (TOTP, adjacentIntervals 5), 2026-12-05                                 |
 
 Dev and prod have **different** QR keys, so a dev ticket never validates in prod. Both stored keys were
 checked to parse as Ed25519 without printing them.
@@ -50,6 +50,11 @@ checked to parse as Ed25519 without printing them.
 2. _(Storage and Auth set up 2026-12-05.)_ **Prod Auth before go-live:** enable Email/Password sign-in
    and MFA with the TOTP provider (dev has both). Without TOTP, staff cannot enrol and every staff
    sign-in fails, because `REQUIRE_STAFF_MFA=true`.
+   **Prod Firestore rules and indexes before go-live:** run
+   `npx firebase-tools deploy --only firestore --project busit-zm-prod`, then confirm that
+   `npx firebase-tools firestore:indexes --project busit-zm-prod` lists 91 and the Firestore rules
+   release exists. Until 2026-12-05 `firebase.json` had no `firestore.rules`/`indexes` entries, so
+   earlier Firestore deploys to both projects deployed nothing.
 3. **Budget alerts** — https://console.cloud.google.com/billing → Budgets & alerts, one per project
    (suggested US$25/month dev, US$50/month prod; email at 50/90/100%). Alerts do not cap spending.
 4. **App Check** — register reCAPTCHA Enterprise (web) and Play Integrity (Android) when the apps

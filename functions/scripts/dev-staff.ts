@@ -6,6 +6,10 @@
  *   --crew:  one DRIVER and one CONDUCTOR per operator (phone OTP). Their numbers are registered
  *            as Firebase Auth *test phone numbers* with a fixed code, so no SMS is ever sent.
  *            Firebase allows at most 10 test numbers per project.
+ *   --assign-crew: assigns each operator's active DRIVER and CONDUCTOR to its SCHEDULED trips
+ *            that have no crew, in departure order, through the real trips.assignResources
+ *            service (crew checks, schedule locks, CREW_ASSIGNED event, audit). Trips whose time
+ *            window clashes with one already assigned are skipped and reported.
  *
  * Not an endpoint and never bundled into functions/dist. Run with Application Default Credentials:
  *
@@ -33,6 +37,8 @@ import { adminAuth, db } from '../src/lib/firebase.js';
 import { createLogger } from '../src/lib/logger.js';
 import { defaultDeps, type ServiceCtx } from '../src/lib/service-kit.js';
 import { inviteEmployee } from '../src/modules/operators/employees.js';
+import { assignResources } from '../src/modules/trips/service.js';
+import { AppError } from '../src/lib/errors.js';
 
 const ALLOWED = new Set(['busit-zm-dev']);
 const EMAIL_DOMAIN = 'busit-dev.test';
@@ -157,6 +163,48 @@ async function main(): Promise<void> {
     '',
   ];
   const deps = defaultDeps();
+
+  if (process.argv.includes('--assign-crew')) {
+    for (const op of operators.docs) {
+      const crewOf = async (role: Role): Promise<string | null> => {
+        const s = await db()
+          .collection('operatorEmployees')
+          .where('operatorId', '==', op.id)
+          .where('role', '==', role)
+          .where('status', '==', 'ACTIVE')
+          .limit(1)
+          .get();
+        return s.docs[0]?.id ?? null;
+      };
+      const driverUid = await crewOf(Role.DRIVER);
+      const conductorUid = await crewOf(Role.CONDUCTOR);
+      if (!driverUid || !conductorUid) {
+        out(`${op.id}: no active driver/conductor; run --crew first`);
+        continue;
+      }
+      const trips = (await db().collection('trips').where('operatorId', '==', op.id).get()).docs
+        .filter((t) => t.get('status') === 'SCHEDULED' && !t.get('driverUid'))
+        .sort((a, b) => a.get('departureAt').toMillis() - b.get('departureAt').toMillis());
+      let assigned = 0;
+      for (const t of trips) {
+        try {
+          await assignResources(deps, ctx, {
+            targetOperatorId: op.id,
+            tripId: t.id,
+            driverUid,
+            conductorUid,
+          });
+          assigned += 1;
+        } catch (e) {
+          const code =
+            e instanceof AppError ? e.code : `ERROR ${e instanceof Error ? e.message : String(e)}`;
+          out(`${op.id}: skip ${t.id} (${t.get('serviceDate')}): ${code}`);
+        }
+      }
+      out(`${op.id}: crew assigned to ${assigned}/${trips.length} trips`);
+    }
+    return;
+  }
 
   if (crew) {
     const plan = operators.docs.flatMap((op, i) => [
