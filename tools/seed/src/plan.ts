@@ -8,15 +8,17 @@ import {
   generateGps,
   generateParcels,
   generatePayments,
-  generateTrips,
 } from './generators/later-weeks.js';
-import { newContext, type SeedContext } from './support.js';
+import { generateTrips } from './generators/trips.js';
+import { newContext, type PlanOptions, type SeedContext } from './support.js';
 
 export interface GeneratorInfo {
   name: string;
   week: number;
   /** false = TODO stub (writes nothing). */
   implemented: boolean;
+  /** true = writes person-related data (users, employees, Auth); skipped in live mode. */
+  people?: boolean;
   run: (ctx: SeedContext) => void;
 }
 
@@ -24,10 +26,10 @@ export interface GeneratorInfo {
 export const GENERATORS: readonly GeneratorInfo[] = [
   { name: 'cities', week: 1, implemented: true, run: generateCities },
   { name: 'operators', week: 1, implemented: true, run: generateOperators },
-  { name: 'employees', week: 1, implemented: true, run: generateEmployees },
+  { name: 'employees', week: 1, implemented: true, people: true, run: generateEmployees },
   { name: 'fleet', week: 1, implemented: true, run: generateFleet },
   { name: 'routes', week: 1, implemented: true, run: generateRoutes },
-  { name: 'trips', week: 2, implemented: false, run: generateTrips },
+  { name: 'trips', week: 2, implemented: true, run: generateTrips },
   { name: 'bookings', week: 2, implemented: false, run: generateBookings },
   { name: 'payments', week: 3, implemented: false, run: generatePayments },
   { name: 'gps', week: 4, implemented: false, run: generateGps },
@@ -35,9 +37,12 @@ export const GENERATORS: readonly GeneratorInfo[] = [
 ];
 
 /** Pure and deterministic: builds the whole dataset in memory. No I/O. */
-export function buildPlan(): SeedContext {
-  const ctx = newContext();
-  for (const g of GENERATORS) g.run(ctx);
+export function buildPlan(opts: PlanOptions = {}): SeedContext {
+  const ctx = newContext(opts);
+  for (const g of GENERATORS) {
+    if (ctx.live && g.people) continue;
+    g.run(ctx);
+  }
   return ctx;
 }
 

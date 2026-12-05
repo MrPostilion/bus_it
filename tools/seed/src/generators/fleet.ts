@@ -364,8 +364,9 @@ export function generateFleet(ctx: SeedContext): void {
     const op = OPERATOR_SPECS.find((o) => o.key === b.op)!;
     const layout = layouts.get(layoutId(op.id, b.layout))!;
     const n = (driverCursor[b.op] = (driverCursor[b.op] ?? 0) + 1);
-    const driver = crewUids(b.op, 'driver')[(n - 1) % 3] ?? null;
-    const conductor = crewUids(b.op, 'conductor')[(n - 1) % 3] ?? null;
+    // Live mode has no people: no default crew (and no CREW locks below).
+    const driver = ctx.live ? null : (crewUids(b.op, 'driver')[(n - 1) % 3] ?? null);
+    const conductor = ctx.live ? null : (crewUids(b.op, 'conductor')[(n - 1) % 3] ?? null);
     const id = busId(b.op, b.fleet);
     const bus: BusDoc = {
       id,
@@ -408,8 +409,8 @@ export function generateFleet(ctx: SeedContext): void {
     putTop(ctx, Collections.SCHEDULE_LOCKS, `BUS__${id}`, lock);
   }
 
-  // One CREW lock per driver and conductor.
-  for (const op of OPERATOR_SPECS) {
+  // One CREW lock per driver and conductor (none in live mode: no people are seeded).
+  for (const op of ctx.live ? [] : OPERATOR_SPECS) {
     for (const slug of ['driver', 'conductor'] as const) {
       for (const uid of crewUids(op.key, slug)) {
         const lock: ScheduleLockDoc = {

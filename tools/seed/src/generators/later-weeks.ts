@@ -10,17 +10,6 @@
 import type { SeedContext } from '../support.js';
 
 /**
- * TODO (Week 2): 30 trips over the next 7 days across the 10 routes, from `RouteDoc`
- * snapshots: `trips/{id}` (stops with scheduledArrivalAt/DepartureAt, fares snapshot,
- * searchKeys `{from}__{to}__{serviceDate}` per bookable pair via `lusakaDateKey`, crewUids,
- * isPublic), `trips/{id}/seats/{label}` from `SeatLayoutDoc.cells` (AVAILABLE), mark layouts
- * `inUse: true`, and bump `scheduleLocks` versions for the bus and crew of each trip.
- */
-export function generateTrips(_ctx: SeedContext): void {
-  /* intentionally empty: see TODO */
-}
-
-/**
  * TODO (Week 2/3): 100 bookings (online + counter) with `seatHolds` (CONVERTED), seats
  * BOOKED, tickets (ISSUED/BOARDED, signed QR tokens need the dev signing key: generate
  * with the Backend's QR helper, never a real key), `bookingRef`/`ticketNo` unique keys.

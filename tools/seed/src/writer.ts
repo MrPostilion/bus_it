@@ -4,19 +4,10 @@
  */
 import { getApps, initializeApp, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { GeoPoint, Timestamp, getFirestore } from 'firebase-admin/firestore';
+import { getFirestore } from 'firebase-admin/firestore';
+import { toFirestore } from './firestore-convert.js';
 import type { EmulatorTarget } from './safety.js';
-import { GeoPt, Ts, type PlannedDoc, type SeedContext } from './support.js';
-
-function toFirestore(value: unknown): unknown {
-  if (value instanceof Ts) return Timestamp.fromMillis(value.ms);
-  if (value instanceof GeoPt) return new GeoPoint(value.latitude, value.longitude);
-  if (Array.isArray(value)) return value.map(toFirestore);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toFirestore(v)]));
-  }
-  return value;
-}
+import { type PlannedDoc, type SeedContext } from './support.js';
 
 export interface WriteResult {
   docs: number;

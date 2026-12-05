@@ -2,7 +2,7 @@
  * Building blocks shared by all generators: deterministic time, geo points, ids, fake
  * people and the SeedContext that generators append planned documents to.
  */
-import type { GeoPointLike, TimestampLike } from '@bus-it/shared';
+import { lusakaDateKey, type GeoPointLike, type TimestampLike } from '@bus-it/shared';
 
 /** Fixed "now" for every seeded audit field, so reruns write byte-identical documents. */
 export const SEED_EPOCH_MS = Date.UTC(2026, 11, 1, 8, 0, 0);
@@ -168,8 +168,22 @@ export interface PlannedAuthUser {
 export interface SeedContext {
   docs: Map<string, PlannedDoc>;
   authUsers: PlannedAuthUser[];
+  /** Live dev mode: no people (users, employees, Auth users, crew assignments) are generated. */
+  live: boolean;
+  /** Africa/Lusaka calendar date (YYYY-MM-DD) that trip dates are offset from. */
+  baseDate: string;
 }
-export const newContext = (): SeedContext => ({ docs: new Map(), authUsers: [] });
+export interface PlanOptions {
+  live?: boolean;
+  /** YYYY-MM-DD in Africa/Lusaka; default today in Lusaka. */
+  baseDate?: string;
+}
+export const newContext = (opts: PlanOptions = {}): SeedContext => ({
+  docs: new Map(),
+  authUsers: [],
+  live: opts.live ?? false,
+  baseDate: opts.baseDate ?? lusakaDateKey(new Date()),
+});
 
 /** Adds a document at its full path. Throws on duplicates (ids must be deterministic and unique). */
 export function put<T extends object>(ctx: SeedContext, kind: string, path: string, data: T): T {

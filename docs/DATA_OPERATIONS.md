@@ -364,7 +364,7 @@ Rules:
 
 ## 8. Seeding demo data (`tools/seed`, `@bus-it/seed`)
 
-Writes synthetic Zambian demo data to the **emulators only**. It refuses to run (exit code 2) unless **all** of these hold:
+Writes synthetic Zambian demo data to the **emulators**, or (explicit, guarded `--live` mode, below) reference data and trips to the real dev project `busit-zm-dev`. In emulator mode it refuses to run (exit code 2) unless **all** of these hold:
 
 - `FIRESTORE_EMULATOR_HOST` is set and points at `localhost`, `127.0.0.1` or `[::1]` (with a port);
 - `FIREBASE_AUTH_EMULATOR_HOST` is set and local (skip with `--no-auth`);
@@ -387,7 +387,7 @@ cd tools/seed
 npm run seed            # builds with tsc, then: node dist/cli.js
 ```
 
-Flags: `--dry-run` (validate and print counts, no emulator needed), `--project <id>`, `--no-auth`, `--json`. If the emulators run as `demo-bus-it` use that id instead. Data written under a different project id is invisible to the emulated functions (`singleProjectMode`).
+Flags: `--dry-run` (validate and print counts, no emulator needed), `--project <id>`, `--no-auth`, `--json`, `--base-date YYYY-MM-DD` (Africa/Lusaka date trips are offset from; default today), `--live`/`--confirm <id>` (below). If the emulators run as `demo-bus-it` use that id instead. Data written under a different project id is invisible to the emulated functions (`singleProjectMode`).
 
 Validate without Java or an emulator:
 
@@ -424,20 +424,60 @@ Dataset facts and caveats:
 - **Everything is fictional.** Names are composed from common-name pools by index and any match with a real person is coincidence. Phone numbers are `+26097000NNNN`: valid Zambian mobile shape with a `000` subscriber prefix that we do not expect to be allocated. Zambia has no reserved fictional range, so this is **not guaranteed unassigned**: never send SMS/WhatsApp to seeded numbers outside the emulator (notification adapters are mocks anyway). Emails use the reserved `.test` TLD (`@demo.bus-it.test`).
 - **Operator name check note.** The three operator names are invented and were chosen to avoid known operators (Mazhandu, Power Tools, Shalom, Juldan, Likili, CR Carriers). They have **not** been checked against the PACRA company register or RTSA licences. Registration and permit numbers are obviously fake (`DEMO-PACRA-000101`, `DEMO-RSP-0101`). Search PACRA/RTSA before using these names in any public demo.
 - Distances and fares are plausible approximations, not published timetables or tariffs. Bus makes/models are generic.
-- Timestamps use a fixed instant (`2026-12-01T08:00:00Z`) so reruns are byte-identical. Trips (Week 2) must be generated relative to "now" or a chosen anchor date.
+- Audit timestamps use a fixed instant (`2026-12-01T08:00:00Z`) so reruns are byte-identical. Trips are generated relative to `--base-date` (see "Trips" below).
 - Documents are validated against strict Zod schemas that mirror `types/documents.ts` (compile-time conformance checked), the shared `seatLayoutDefinition` and `routeDefinition` schemas, referential integrity, claims-vs-users-doc agreement, unique-key and schedule-lock consistency, and the synthetic-data guards (only fake phones/demo emails). If `documents.ts` changes, `npm run typecheck -w @bus-it/seed` shows exactly which generator needs updating.
+
+### Trips (`generators/trips.ts`)
+
+30 trips: 3 per route over the 10 routes (all 3 operators), departing on days +1..+14 after `--base-date` at fixed Africa/Lusaka times between 05:30 and 21:30, stored as UTC. Shaped exactly like `trips-createTrip` + `trips-assignResources` + `trips-publishTrip`:
+
+- `trips/{id}`: `SCHEDULED`, `isPublic: true`, bus of the same operator, route fare snapshot, `fromFareMinor`, `searchKeys`, stop snapshot with scheduled times, `seatsAvailable = seatCapacity = layout.seatCount`, `seatsBooked: 0`. `bookingOpensAt` and `createdAt` are Lusaka midnight of the base date; `bookingClosesAt` is departure minus the operator's `onlineBookingCloseMinutes`.
+- `trips/{id}/seats/{label}`: one `AVAILABLE` doc per SEAT cell of the bus layout (no PII, `version: 0`), identical to `generateTripSeats`.
+- `trips/{id}/tripEvents/{id}-published`: the DRAFT to SCHEDULED `STATUS_CHANGED` event.
+- `scheduleLocks/BUS__{busId}`: `version` = number of trips on that bus (what `writeScheduleLocks` produces). Buses are allocated greedily with no overlap of `[departureAt, arrivalEta + 60 min]` (ADR 0019); only ACTIVE buses are used. Seat layouts used by a trip are marked `inUse: true`, as `publishTrip` does.
+- **No crew.** `driverUid`/`conductorUid` are null and `crewUids` is `[]`. `trips-publishTrip` requires only a bus; `trips-startTrip` (and crew-app flows) need crew, so assign a driver and conductor through `trips-assignResources` once real accounts exist.
+- Ids are deterministic: `trip-{operator}-{route}-{yyyymmdd}-{hhmm}`. Rerunning on the same Lusaka day (or with the same `--base-date`) yields the same ids; a later base date creates additional trips (and bumps nothing, since existing docs are skipped), so old trips are not removed.
+- `TripDoc` has no `publishedAt` field; publish is represented by `status`, `isPublic`, `updatedAt` and the event.
+- The same trips are generated in emulator mode (with the demo crew accounts but still no crew assigned to trips).
+
+### Live dev mode (`--live`)
+
+Writes **reference data and trips only** to the real Firebase project `busit-zm-dev`, using Application Default Credentials (`gcloud auth application-default login`, or the ambient identity). The seeder never reads key files and never logs credentials.
+
+```
+cd tools/seed
+npm run seed:dev-live
+# = npm run build && node dist/cli.js --live --project busit-zm-dev --confirm busit-zm-dev
+# Preview exactly what would be written (no credentials needed, no writes):
+node dist/cli.js --live --dry-run --project busit-zm-dev --confirm busit-zm-dev
+# Pin trip dates (YYYY-MM-DD, Africa/Lusaka) for a repeatable id set:
+node dist/cli.js --live --project busit-zm-dev --confirm busit-zm-dev --base-date 2026-12-05
+```
+
+Guard (`assertLiveDevTarget` in `src/safety.ts`; all refusals exit with code 2, tests in `test/live.test.ts`):
+
+- `--project` must be exactly `busit-zm-dev` (hard-coded allow-list, no override flag);
+- any id matching `/(^|[-_])prod(uction)?($|[-_])/i` is refused even if the allow-list were edited;
+- `--confirm` must equal the project id;
+- refused when `FIRESTORE_EMULATOR_HOST` or `FIREBASE_AUTH_EMULATOR_HOST` is set (ambiguous target), when `NODE_ENV=production`, or when `GCLOUD_PROJECT`/`GOOGLE_CLOUD_PROJECT` disagree with `--project`.
+
+What it writes: `cities`, `stations`, `operators`, `commissionRules`, `config/platformSettings`, `seatLayouts`, `buses`, `routes`, `trips` (+ `seats`, `tripEvents`), `uniqueKeys` (operator, station, bus, fleet, route keys) and BUS `scheduleLocks`. Buses have no default driver/conductor.
+
+What it never writes: Auth users, `users`, `operatorEmployees`, `pushTokens`, employee unique keys, CREW locks, demo passwords. The live plan is built without the employees generator and `assertLivePlanSafe` re-checks every path before writing.
+
+Safety semantics: every document is written with BulkWriter `create()`. A document that already exists is **skipped, not overwritten** (real data and earlier runs are untouched), and the run prints created / skipped / failed counts per collection. Because it is create-only, a layout or lock that already existed keeps its old `inUse`/`version` values. Reruns are therefore idempotent and safe. To remove seeded trips later, delete them explicitly (they are identifiable by the `trip-` id prefix and `createdBy: system:seed`); the seeder never deletes.
 
 ### Adding a generator (Weeks 2-6)
 
 Generators are separate modules in `tools/seed/src/generators/` registered in order in `plan.ts`. Each is `(ctx: SeedContext) => void`, adds documents with `putTop`/`put` (full path + validator kind) and reads earlier documents through `all`/`get`. Registered stubs (all currently empty, `implemented: false`):
 
-| Generator  | Week | Must produce                                                                                                                                                                                   |
-| ---------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trips`    | 2    | 30 trips from route snapshots (stops with scheduled times, fares, `searchKeys` via `lusakaDateKey`, `crewUids`), seat docs from layouts, layouts marked `inUse`, schedule-lock versions bumped |
-| `bookings` | 2/3  | 100 bookings + converted holds, tickets (QR tokens need the dev signing key from the Backend helper, never a real key), seats BOOKED, `bookingRef`/`ticketNo` keys                             |
-| `payments` | 3    | successful and failed payments (`isMock: true`, provider MOCK/CASH_COUNTER only), webhooks, ledger via `calculateCommission`, refunds, shifts                                                  |
-| `gps`      | 4    | latest fix + history points along route polylines with `expiresAt`, devices                                                                                                                    |
-| `parcels`  | 5    | 50 parcels across statuses with events, `parcelTrk` keys, OTP hash docs (dummy pepper), a few collections                                                                                      |
+| Generator  | Week | Must produce                                                                                                                                                       |
+| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `trips`    | 2    | **Implemented** (`generators/trips.ts`, see below).                                                                                                                |
+| `bookings` | 2/3  | 100 bookings + converted holds, tickets (QR tokens need the dev signing key from the Backend helper, never a real key), seats BOOKED, `bookingRef`/`ticketNo` keys |
+| `payments` | 3    | successful and failed payments (`isMock: true`, provider MOCK/CASH_COUNTER only), webhooks, ledger via `calculateCommission`, refunds, shifts                      |
+| `gps`      | 4    | latest fix + history points along route polylines with `expiresAt`, devices                                                                                        |
+| `parcels`  | 5    | 50 parcels across statuses with events, `parcelTrk` keys, OTP hash docs (dummy pepper), a few collections                                                          |
 
 They are stubs because the Week 2-6 callable contracts are still DRAFT (API_SPECIFICATION.md header); generating them now would encode guesses. Each new generator must add its collection's validator in `validate.ts` (the validator rejects documents of an unregistered kind).
 

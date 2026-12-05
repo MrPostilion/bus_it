@@ -20,6 +20,10 @@ import {
   OPERATOR_STATUS_VALUES,
   PAYMENT_PROVIDER_VALUES,
   RECORD_STATUS_VALUES,
+  SEAT_STATUS_VALUES,
+  Subcollections,
+  TRIP_EVENT_TYPE_VALUES,
+  TRIP_STATUS_VALUES,
   ROLE_VALUES,
   SEAT_CELL_TYPE_VALUES,
   USER_STATUS_VALUES,
@@ -40,9 +44,13 @@ import {
   type SeatLayoutDoc,
   type StationDoc,
   type TimestampLike,
+  type TripDoc,
+  type TripEventDoc,
+  type TripSeatDoc,
   type UniqueKeyDoc,
   type UserDoc,
 } from '@bus-it/shared';
+import { validateTripIntegrity } from './validate-trips.js';
 import { FAKE_PHONE_REGEX, DEMO_EMAIL_DOMAIN, type SeedContext } from './support.js';
 
 /** Compile-time conformance: schema output must be assignable to the shared document type. */
@@ -291,6 +299,97 @@ const schemas = {
       createdAt: tsSchema,
     }),
   ),
+  [Collections.TRIPS]: conforms<TripDoc>()(
+    z.strictObject({
+      id: str,
+      operatorId: str,
+      operatorName: str,
+      operatorLogoPath: str.nullable(),
+      routeId: str,
+      routeCode: str,
+      originCityId: str,
+      destinationCityId: str,
+      busId: str.nullable(),
+      busRegistration: str.nullable(),
+      busType: z.enum(BUS_TYPE_VALUES).nullable(),
+      amenities: z.array(z.enum(AMENITY_VALUES)),
+      seatLayoutId: z.string(),
+      seatCapacity: z.number().int().min(0),
+      departureAt: tsSchema,
+      arrivalEta: tsSchema,
+      serviceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      stops: z.array(
+        z.strictObject({
+          stopId: str,
+          seq: z.number().int().min(0),
+          stationId: str,
+          cityId: str,
+          arrivalOffsetMinutes: z.number().int().min(0),
+          departureOffsetMinutes: z.number().int().min(0),
+          distanceFromOriginKm: z.number().min(0),
+          allowBoarding: z.boolean(),
+          allowAlighting: z.boolean(),
+          stationName: str,
+          cityName: str,
+          scheduledArrivalAt: tsSchema,
+          scheduledDepartureAt: tsSchema,
+        }),
+      ),
+      fares: z.array(z.strictObject({ fromStopId: str, toStopId: str, amountMinor: minor })),
+      fromFareMinor: minor,
+      currency: z.literal('ZMW'),
+      driverUid: str.nullable(),
+      conductorUid: str.nullable(),
+      crewUids: z.array(str),
+      status: z.enum(TRIP_STATUS_VALUES),
+      isPublic: z.boolean(),
+      bookingOpensAt: tsSchema,
+      bookingClosesAt: tsSchema,
+      seatsAvailable: z.number().int().min(0),
+      seatsBooked: z.number().int().min(0),
+      searchKeys: z.array(str),
+      offlineScanner: z.null(),
+      delayMinutes: z.number().int(),
+      departedAt: tsSchema.nullable(),
+      arrivedAt: tsSchema.nullable(),
+      completedAt: tsSchema.nullable(),
+      cancelledAt: tsSchema.nullable(),
+      cancelReason: str.nullable(),
+      ...audited,
+    }),
+  ),
+  [`${Collections.TRIPS}/${Subcollections.TRIP_SEATS}`]: conforms<TripSeatDoc>()(
+    z.strictObject({
+      tripId: str,
+      operatorId: str,
+      seatLabel: str,
+      row: z.number().int().min(0),
+      col: z.number().int().min(0),
+      deck: z.number().int().min(0).max(1),
+      status: z.enum(SEAT_STATUS_VALUES),
+      holdId: z.null(),
+      holdExpiresAt: z.null(),
+      bookingId: z.null(),
+      ticketId: z.null(),
+      blockedReason: z.null(),
+      version: z.number().int().min(0),
+      updatedAt: tsSchema,
+    }),
+  ),
+  [`${Collections.TRIPS}/${Subcollections.TRIP_EVENTS}`]: conforms<TripEventDoc>()(
+    z.strictObject({
+      tripId: str,
+      operatorId: str,
+      type: z.enum(TRIP_EVENT_TYPE_VALUES),
+      fromStatus: z.enum(TRIP_STATUS_VALUES).nullable(),
+      toStatus: z.enum(TRIP_STATUS_VALUES).nullable(),
+      actorUid: str,
+      deviceId: str.nullable(),
+      notes: str.nullable(),
+      data: z.record(z.string(), z.unknown()),
+      at: tsSchema,
+    }),
+  ),
   [Collections.SCHEDULE_LOCKS]: conforms<ScheduleLockDoc>()(
     z.strictObject({
       operatorId: str,
@@ -484,7 +583,7 @@ export function validatePlan(ctx: SeedContext): ValidationReport {
       err(`${d.path}: unknown home station`);
     if (!has(Collections.OPERATORS, e.operatorId)) err(`${d.path}: unknown operator`);
   }
-  for (const role of ROLE_VALUES) {
+  for (const role of ctx.live ? [] : ROLE_VALUES) {
     const present = [...ctx.docs.values()].some(
       (x) => x.kind === Collections.USERS && (x.data as unknown as UserDoc).role === role,
     );
@@ -555,6 +654,8 @@ export function validatePlan(ctx: SeedContext): ValidationReport {
     if (l.path !== `${Collections.SCHEDULE_LOCKS}/${lock.resourceType}__${lock.resourceId}`)
       err(`${l.path}: id does not match resource`);
   }
+
+  validateTripIntegrity(ctx, err);
 
   // 4. synthetic-data guards
   const phones = new Set<string>();
