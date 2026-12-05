@@ -5,6 +5,7 @@ import { connectFunctionsEmulator, getFunctions, type Functions } from 'firebase
 import {
   APPCHECK_DEBUG,
   EMULATOR_HOST,
+  FIRESTORE_EMULATOR_PORT,
   FUNCTIONS_REGION,
   RECAPTCHA_ENTERPRISE_SITE_KEY,
   USE_EMULATORS,
@@ -62,7 +63,7 @@ export function getFirebase(): FirebaseServices {
   if (fresh) {
     if (USE_EMULATORS) {
       connectAuthEmulator(auth, `http://${EMULATOR_HOST}:9099`, { disableWarnings: true });
-      connectFirestoreEmulator(db, EMULATOR_HOST, 8080);
+      connectFirestoreEmulator(db, EMULATOR_HOST, FIRESTORE_EMULATOR_PORT);
       connectFunctionsEmulator(functions, EMULATOR_HOST, 5001);
     } else {
       initAppCheck(app);

@@ -101,6 +101,23 @@ export const listTransactionsInput = pageRequest.extend({
   fromDate: isoDate.optional(),
   toDate: isoDate.optional(),
 });
+export const transactionRow = z.object({
+  paymentId: docId,
+  paymentReference: z.string(),
+  createdAt: isoDateTime,
+  purpose: z.enum(['BOOKING', 'PARCEL']),
+  method: z.enum(PAYMENT_METHOD_VALUES),
+  status: z.enum(PAYMENT_STATUS_VALUES),
+  amountMinor: amountMinor,
+  providerTransactionId: z.string().nullable(),
+  bookingReference: z.string().nullable(),
+  trackingNumber: z.string().nullable(),
+  isMock: z.boolean(),
+});
+export const listTransactionsOutput = z.object({
+  rows: z.array(transactionRow),
+  page: pageInfo,
+});
 
 export const generateSettlementInput = z.strictObject({
   operatorId: docId,
@@ -122,6 +139,23 @@ export const queryAuditLogsInput = pageRequest.extend({
   resourceId: docId.optional(),
   fromAt: isoDateTime.optional(),
   toAt: isoDateTime.optional(),
+});
+export const auditLogRow = z.object({
+  id: docId,
+  at: isoDateTime,
+  actorUid: z.string(),
+  actorRole: z.string(),
+  operatorId: docId.nullable(),
+  crossTenant: z.boolean(),
+  action: z.string(),
+  resourceType: z.string(),
+  resourceId: z.string(),
+  reason: z.string().nullable(),
+  correlationId: z.string(),
+});
+export const queryAuditLogsOutput = z.object({
+  rows: z.array(auditLogRow),
+  page: pageInfo,
 });
 
 export const registerPushTokenInput = z.strictObject({

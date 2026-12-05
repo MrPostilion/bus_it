@@ -131,3 +131,31 @@ export const cancelParcelInput = z.strictObject({
   reason,
   requestRefund: z.boolean().default(true),
 });
+
+export const assignParcelToTripOutput = z.object({
+  parcelId: docId,
+  tripId: docId.nullable(),
+  status: z.enum(PARCEL_STATUS_VALUES),
+});
+export const parcelManifestOutput = z.object({
+  tripId: docId,
+  parcels: z.array(
+    z.object({
+      parcelId: docId,
+      trackingNumber: z.string(),
+      status: z.enum(PARCEL_STATUS_VALUES),
+      destinationStationId: docId,
+      recipientName: z.string(),
+      weightGrams: z.number().int(),
+    }),
+  ),
+});
+export const resendCollectionOtpOutput = z.object({
+  parcelId: docId,
+  expiresAt: isoDateTime,
+  sentToMasked: z.string(),
+});
+export const cancelParcelOutput = z.object({
+  parcelId: docId,
+  status: z.enum(PARCEL_STATUS_VALUES),
+});

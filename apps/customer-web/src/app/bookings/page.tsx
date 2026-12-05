@@ -147,7 +147,16 @@ export default function MyBookingPage() {
             totalMinor={doc.totalMinor}
             bookingFeeMinor={doc.bookingFeeMinor}
             paymentLabel={doc.status === 'CONFIRMED' ? 'Paid' : doc.status}
-            actions={<Button onClick={() => window.print()}>Print receipt</Button>}
+            actions={
+              <>
+                <Button onClick={() => window.print()}>Print receipt</Button>
+                {doc.status === 'CONFIRMED' ? (
+                  <Button asChild variant="outline">
+                    <Link href={`/track/${doc.tripId}`}>Track this trip</Link>
+                  </Button>
+                ) : null}
+              </>
+            }
           />
         ) : null}
       </main>

@@ -8,10 +8,13 @@
  * (docs/adr/0003); money in integer ngwee; instants from the injected Clock.
  */
 import type {
+  advanceTripStatusInput,
   assignTripResourcesInput,
   bulkCreateTripsInput,
   cancelTripInput,
   publishTripInput,
+  reportDelayInput,
+  tripActionInput,
   updateTripInput,
 } from '@bus-it/shared';
 import {
@@ -24,6 +27,7 @@ import {
   lusakaDateKey,
   OperatorStatus,
   OutboxEventType,
+  Permission,
   RecordStatus,
   Role,
   SalesChannel,
@@ -1256,4 +1260,140 @@ export async function searchTrips(
     return byDeparture(a, b);
   });
   return { results };
+}
+
+// ------------------------------------------------------------------ Week 4: crew trip actions
+
+export type TripActionInput = z.infer<typeof tripActionInput>;
+export type AdvanceTripStatusInput = z.infer<typeof advanceTripStatusInput>;
+export type ReportDelayInput = z.infer<typeof reportDelayInput>;
+
+/** Crew may act only on a trip they are assigned to; managers may act on any tenant trip. */
+function assertCrewAssigned(ctx: ServiceCtx, trip: TripDoc): void {
+  if (ctx.actor.permissions.has(Permission.TRIP_MANAGE)) return;
+  if (!trip.crewUids.includes(ctx.actor.uid)) {
+    throw new AppError(AppErrorCode.NOT_ASSIGNED_TO_TRIP, 'You are not assigned to this trip');
+  }
+}
+
+async function changeTripStatus(
+  deps: Deps,
+  ctx: ServiceCtx,
+  tripId: string,
+  toStatus: TripStatus,
+  notes: string | null,
+): Promise<{ id: string; status: TripStatus }> {
+  const scope = requireTenant(ctx.actor);
+
+  return deps.store.runTransaction(async (tx) => {
+    const now = nowOf(deps);
+    const trip = await getTenantDoc<TripDoc>(
+      tx,
+      Collections.TRIPS,
+      tripId,
+      scope.operatorId,
+      'Trip',
+    );
+    assertOperatorActive(await loadOperator(tx, scope.operatorId));
+    assertCrewAssigned(ctx, trip);
+    if (trip.status === toStatus) return { id: trip.id, status: trip.status };
+    assertTransition('trip', TRIP_TRANSITIONS, trip.status, toStatus);
+
+    const patch: Record<string, unknown> = {
+      status: toStatus,
+      isPublic: toStatus !== TripStatus.COMPLETED && toStatus !== TripStatus.CANCELLED,
+      updatedAt: now,
+      updatedBy: ctx.actor.uid,
+    };
+    if (toStatus === TripStatus.IN_TRANSIT) patch.departedAt = now;
+    if (toStatus === TripStatus.ARRIVED) patch.arrivedAt = now;
+    if (toStatus === TripStatus.COMPLETED) patch.completedAt = now;
+    tx.update(Collections.TRIPS, trip.id, patch);
+
+    writeTripEvent(
+      tx,
+      deps.newId(),
+      now,
+      ctx,
+      trip,
+      TripEventType.STATUS_CHANGED,
+      trip.status,
+      toStatus,
+      notes,
+    );
+    return { id: trip.id, status: toStatus };
+  });
+}
+
+/** SCHEDULED -> BOARDING. */
+export async function startTrip(
+  deps: Deps,
+  ctx: ServiceCtx,
+  input: TripActionInput,
+): Promise<{ id: string; status: TripStatus }> {
+  return changeTripStatus(deps, ctx, input.tripId, TripStatus.BOARDING, null);
+}
+
+/** BOARDING -> IN_TRANSIT -> ARRIVED (each step validated by the trip state machine). */
+export async function advanceTripStatus(
+  deps: Deps,
+  ctx: ServiceCtx,
+  input: AdvanceTripStatusInput,
+): Promise<{ id: string; status: TripStatus }> {
+  return changeTripStatus(deps, ctx, input.tripId, input.toStatus as TripStatus, null);
+}
+
+/** ARRIVED -> COMPLETED. */
+export async function completeTrip(
+  deps: Deps,
+  ctx: ServiceCtx,
+  input: TripActionInput,
+): Promise<{ id: string; status: TripStatus }> {
+  return changeTripStatus(deps, ctx, input.tripId, TripStatus.COMPLETED, null);
+}
+
+/** Records a delay against the trip and appends a DELAY_REPORTED event. */
+export async function reportDelay(
+  deps: Deps,
+  ctx: ServiceCtx,
+  input: ReportDelayInput,
+): Promise<{ id: string }> {
+  const scope = requireTenant(ctx.actor);
+
+  return deps.store.runTransaction(async (tx) => {
+    const now = nowOf(deps);
+    const trip = await getTenantDoc<TripDoc>(
+      tx,
+      Collections.TRIPS,
+      input.tripId,
+      scope.operatorId,
+      'Trip',
+    );
+    assertOperatorActive(await loadOperator(tx, scope.operatorId));
+    assertCrewAssigned(ctx, trip);
+    if (trip.status === TripStatus.COMPLETED || trip.status === TripStatus.CANCELLED) {
+      throw new AppError(
+        AppErrorCode.INVALID_STATE_TRANSITION,
+        `Trip is ${trip.status}; a delay cannot be reported`,
+      );
+    }
+
+    tx.update(Collections.TRIPS, trip.id, {
+      delayMinutes: input.delayMinutes,
+      updatedAt: now,
+      updatedBy: ctx.actor.uid,
+    });
+    writeTripEvent(
+      tx,
+      deps.newId(),
+      now,
+      ctx,
+      trip,
+      TripEventType.DELAY_REPORTED,
+      null,
+      null,
+      `${input.delayMinutes} min: ${input.reason}`,
+    );
+    return { id: trip.id };
+  });
 }

@@ -99,6 +99,7 @@ Functions are bundled by esbuild into `functions/dist` (shared + zod inlined; AD
 | `docs/adr/`                                            | Architecture decisions                                                |
 | `docs/SECURITY.md`, `docs/ROADMAP.md`, `docs/TASKS.md` | Owned by Security Engineer / Planner                                  |
 | `docs/CHECKLIST.md`                                    | Verified delivery ledger: what is done, with commands and results     |
+| `docs/STATE.md`                                        | Session handoff: current state, blockers, how to resume               |
 
 ## Agent roles and models
 

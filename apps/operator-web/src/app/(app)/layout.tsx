@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   Map as MapIcon,
   MapPin,
+  Navigation,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -67,6 +68,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       : []),
     ...(auth.has(Permission.CASHIER_SHIFT_RECONCILE)
       ? [{ href: '/shifts', label: 'Cashier shifts', icon: Wallet }]
+      : []),
+    ...(auth.has(Permission.TRACKING_READ_FLEET)
+      ? [{ href: '/tracking', label: 'Live map', icon: Navigation }]
       : []),
   ];
 

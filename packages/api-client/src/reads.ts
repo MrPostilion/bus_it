@@ -29,6 +29,7 @@ import {
   type SeatLayoutDoc,
   type StationDoc,
   type TripDoc,
+  type TripLocationDoc,
   type TripSeatDoc,
   type TripStatus,
   type UserDoc,
@@ -351,7 +352,52 @@ export function useTripSeats(tripId: string | null | undefined): Q<TripSeatDoc[]
   return query;
 }
 
-// ---------------------------------------------------------------- cashier shifts (week 2)
+/**
+ * Latest GPS fix for one trip (`tripLocations/{tripId}`), live via `onSnapshot`. Readable by
+ * anyone while the trip is public and by staff of the operator; the doc carries no PII.
+ */
+export function useTripLocation(tripId: string | null | undefined): Q<TripLocationDoc | null> {
+  const qc = useQueryClient();
+  const query = useQuery<TripLocationDoc | null, ApiError>({
+    queryKey: [...queryKeys.tripLocation, tripId],
+    enabled: !!tripId,
+    staleTime: Infinity,
+    queryFn: async () => {
+      try {
+        const { db } = getFirebase();
+        const snap = await getDoc(doc(db, Collections.TRIP_LOCATIONS, tripId as string));
+        return snap.exists() ? (snap.data() as TripLocationDoc) : null;
+      } catch (e) {
+        throw toApiError(e);
+      }
+    },
+  });
+
+  React.useEffect(() => {
+    if (!tripId) return;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const { db } = getFirebase();
+      unsubscribe = onSnapshot(
+        doc(db, Collections.TRIP_LOCATIONS, tripId),
+        (snap) => {
+          qc.setQueryData(
+            [...queryKeys.tripLocation, tripId],
+            snap.exists() ? (snap.data() as TripLocationDoc) : null,
+          );
+        },
+        () => {
+          // Keep the last good fix; the initial query surfaces the error to the user.
+        },
+      );
+    } catch {
+      // Firebase not configured yet: the query above already reports the problem.
+    }
+    return () => unsubscribe?.();
+  }, [tripId, qc]);
+
+  return query;
+}
 
 export function useCashierShifts(operatorId: string | null | undefined): Q<CashierShiftDoc[]> {
   return useQuery<CashierShiftDoc[], ApiError>({

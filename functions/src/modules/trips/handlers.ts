@@ -24,3 +24,15 @@ export const cancelTrip = callable('trips-cancelTrip', (input, ctx) =>
 export const searchTrips = callable('trips-searchTrips', (input) =>
   svc.searchTrips(defaultDeps(), input),
 );
+export const startTrip = callable('trips-startTrip', (input, ctx) =>
+  svc.startTrip(defaultDeps(), toServiceCtx(ctx), input),
+);
+export const advanceTripStatus = callable('trips-advanceTripStatus', (input, ctx) =>
+  svc.advanceTripStatus(defaultDeps(), toServiceCtx(ctx), input),
+);
+export const completeTrip = callable('trips-completeTrip', (input, ctx) =>
+  svc.completeTrip(defaultDeps(), toServiceCtx(ctx), input),
+);
+export const reportDelay = callable('trips-reportDelay', (input, ctx) =>
+  svc.reportDelay(defaultDeps(), toServiceCtx(ctx), input),
+);

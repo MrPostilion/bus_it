@@ -336,7 +336,7 @@ export function tenantDocs(op: string): Record<string, Record<string, unknown>> 
     },
     [`trips/${pub}/seats/1A`]: { ...base, tripId: pub, seatLabel: '1A', status: 'AVAILABLE' },
     [`trips/${draft}/seats/1A`]: { ...base, tripId: draft, seatLabel: '1A', status: 'AVAILABLE' },
-    [`trips/${pub}/events/ev1`]: { ...base, tripId: pub, type: 'STATUS_CHANGED', at: now },
+    [`trips/${pub}/tripEvents/ev1`]: { ...base, tripId: pub, type: 'STATUS_CHANGED', at: now },
     [`trips/${pub}/boardingEvents/be1`]: { ...base, tripId: pub, result: 'GREEN', receivedAt: now },
     [`scheduleLocks/BUS__bus_${op}`]: {
       ...base,
@@ -430,6 +430,12 @@ export function tenantDocs(op: string): Record<string, Record<string, unknown>> 
       ...base,
       parcelId: `pc_${op}`,
       toStatus: 'ACCEPTED',
+      at: now,
+    },
+    [`parcels/pc_${op}/parcelEvents/pe1`]: {
+      ...base,
+      parcelId: `pc_${op}`,
+      status: 'ACCEPTED',
       at: now,
     },
     [`parcelCollections/pc_${op}`]: { ...base, parcelId: `pc_${op}`, collectorName: 'R' },

@@ -35,19 +35,20 @@ import {
   PaymentStatus,
   Permission,
   RefundStatus,
-  type SalesChannel,
+  SalesChannel,
   SEAT_HOLD_MAX_TOTAL_MINUTES,
   SeatStatus,
   subtractMinor,
-  TicketStatus,
   UniqueKeyKind,
   canTicketTransition,
   type BookingDoc,
   type CommissionRuleDoc,
   type LedgerEntryDoc,
+  type ParcelDoc,
+  ParcelPaymentStatus,
+  ParcelStatus,
   type PaymentDoc,
   type RefundDoc,
-  type TicketDoc,
   type TripDoc,
   type TripSeatDoc,
 } from '@bus-it/shared';
@@ -55,8 +56,8 @@ import type { z } from 'zod';
 import { AppError } from '../../lib/errors.js';
 import { newPaymentReference, newTicketNumber } from '../../lib/ids.js';
 import { writeOutbox } from '../../lib/outbox.js';
-import { signTicketToken } from '../../lib/qr.js';
-import { tripSeatsPath } from '../../lib/paths.js';
+import { parcelEventsPath, tripSeatsPath } from '../../lib/paths.js';
+import { buildTicket } from '../ticketing/service.js';
 import {
   assertUniquesFree,
   audit,
@@ -230,6 +231,53 @@ export async function applyVerifiedPaymentResult(
     }
 
     // Success: confirm the booking (or parcel) and issue tickets in this same transaction.
+    if (payment.parcelId) {
+      const parcel = await tx.get<ParcelDoc>(Collections.PARCELS, payment.parcelId);
+      if (!parcel) throw notFound('Parcel');
+      const paidParcel: ParcelDoc = {
+        ...parcel,
+        paymentStatus: ParcelPaymentStatus.PAID,
+        paymentId: payment.id,
+        status: parcel.status === ParcelStatus.REGISTERED ? ParcelStatus.ACCEPTED : parcel.status,
+        lastEventAt: now,
+      };
+      tx.set(Collections.PARCELS, parcel.id, asDoc(paidParcel));
+      tx.set(
+        parcelEventsPath(parcel.id),
+        `${now.toMillis()}_${deps.newId()}`,
+        asDoc({
+          parcelId: parcel.id,
+          operatorId: parcel.operatorId,
+          fromStatus: parcel.status,
+          toStatus: paidParcel.status,
+          action: 'PAYMENT',
+          at: now,
+          stationId: parcel.registeredAtStationId,
+          location: null,
+          employeeUid: ctx.actor.uid,
+          tripId: parcel.tripId,
+          deviceId: null,
+          notes: `Paid ${payment.amountMinor} ngwee via ${payment.provider}`,
+        }),
+      );
+      const paid: PaymentDoc = {
+        ...payment,
+        status: PaymentStatus.SUCCESSFUL,
+        providerTransactionId: outcome.providerTransactionId,
+        confirmedAt: now,
+        confirmedVia: outcome.via,
+      };
+      tx.set(Collections.PAYMENTS, payment.id, asDoc(paid));
+      auditEvent(tx, ctx, {
+        action: 'payment.succeeded',
+        targetCollection: Collections.PAYMENTS,
+        targetId: payment.id,
+        operatorId: payment.operatorId,
+        summary: `Parcel ${parcel.trackingNumber} paid ${payment.amountMinor} ngwee`,
+      });
+      return paid;
+    }
+
     const booking = payment.bookingId
       ? await tx.get<BookingDoc>(Collections.BOOKINGS, payment.bookingId)
       : null;
@@ -319,36 +367,17 @@ export async function applyVerifiedPaymentResult(
       const seat = seatDocs[i]!;
       const ticketId = deps.newId();
       ticketIds.push(ticketId);
-      const qrToken = signTicketToken({
-        t: ticketId,
-        r: booking.tripId,
-        i: Math.floor(now.toMillis() / 1000),
-      });
-      const ticket: TicketDoc = {
+      const ticket = buildTicket({
         id: ticketId,
         ticketNumber: newTicketNumber(),
-        bookingId: booking.id,
-        bookingReference: booking.bookingReference,
-        operatorName: trip.operatorName,
-        tripId: booking.tripId,
-        customerUid: booking.customerUid,
-        contactPhoneE164: booking.contact.phoneE164,
+        booking,
+        trip,
         passengerName: passenger.fullName,
         seatLabel: passenger.seatLabel,
-        fromCityName: '',
-        toCityName: '',
-        boardingStopId: booking.boardingStopId,
-        status: TicketStatus.ISSUED,
-        qrToken,
+        amountPaidMinor: booking.totalMinor,
         issuedAt: now,
-        boardedAt: null,
-        schemaVersion: 1,
-        operatorId: booking.operatorId,
-        createdAt: now,
-        createdBy: ctx.actor.uid,
-        updatedAt: now,
-        updatedBy: ctx.actor.uid,
-      } as unknown as TicketDoc;
+        actorUid: ctx.actor.uid,
+      });
       tx.create(Collections.TICKETS, ticketId, asDoc(ticket));
       tx.set(
         tripSeatsPath(booking.tripId),
@@ -476,6 +505,13 @@ export async function initiatePayment(
         ? await tx.get<BookingDoc>(Collections.BOOKINGS, input.bookingId)
         : null;
       if (input.bookingId && !booking) throw notFound('Booking');
+      const parcel = input.parcelId
+        ? await tx.get<ParcelDoc>(Collections.PARCELS, input.parcelId)
+        : null;
+      if (input.parcelId && !parcel) throw notFound('Parcel');
+      if (booking && parcel) {
+        throw new AppError(AppErrorCode.VALIDATION_FAILED, 'Exactly one of bookingId or parcelId');
+      }
       if (booking) {
         if (booking.status !== BookingStatus.PENDING_PAYMENT) {
           throw new AppError(
@@ -503,12 +539,26 @@ export async function initiatePayment(
           );
         }
       }
-
-      const operatorId = booking?.operatorId ?? '';
-      if (!operatorId) {
-        throw new AppError(AppErrorCode.VALIDATION_FAILED, 'Parcel payments are not enabled yet');
+      if (parcel) {
+        if (parcel.paymentStatus !== ParcelPaymentStatus.UNPAID) {
+          throw new AppError(
+            AppErrorCode.INVALID_STATE_TRANSITION,
+            `Parcel is ${parcel.paymentStatus}, not awaiting payment`,
+          );
+        }
+        if (parcel.status !== ParcelStatus.REGISTERED) {
+          throw new AppError(
+            AppErrorCode.INVALID_STATE_TRANSITION,
+            `Parcel is ${parcel.status}, not awaiting payment`,
+          );
+        }
       }
-      const amountMinor = booking!.totalMinor;
+
+      const operatorId = booking?.operatorId ?? parcel?.operatorId ?? '';
+      if (!operatorId) {
+        throw new AppError(AppErrorCode.VALIDATION_FAILED, 'A booking or parcel is required');
+      }
+      const amountMinor = booking ? booking.totalMinor : parcel!.chargeMinor;
       const paymentId = deps.newId();
       const reference = newPaymentReference();
       await assertUniquesFree(tx, [paymentRefUnique(reference, paymentId, operatorId)]);
@@ -517,18 +567,18 @@ export async function initiatePayment(
       const payment: PaymentDoc = {
         id: paymentId,
         paymentReference: reference,
-        purpose: PaymentPurpose.BOOKING,
-        bookingId: booking!.id,
-        parcelId: null,
+        purpose: booking ? PaymentPurpose.BOOKING : PaymentPurpose.PARCEL,
+        bookingId: booking?.id ?? null,
+        parcelId: parcel?.id ?? null,
         method: PaymentMethod.MOBILE_MONEY,
         provider: input.provider,
-        channel: booking!.channel,
+        channel: booking?.channel ?? SalesChannel.ONLINE,
         amountMinor,
         currency: 'ZMW',
         status: PaymentStatus.INITIATED,
         payerMsisdn: input.payerMsisdn,
         initiatedByUid: ctx.actor.uid,
-        cashierShiftId: booking!.cashierShiftId,
+        cashierShiftId: booking?.cashierShiftId ?? parcel?.cashierShiftId ?? null,
         providerTransactionId: null,
         failureReason: null,
         expiresAt: instant(new Date(now.toMillis() + 15 * MINUTE_MS)),
@@ -552,7 +602,7 @@ export async function initiatePayment(
         operatorId,
         summary: `Payment ${reference} initiated for ${amountMinor} ngwee`,
       });
-      return { payment, booking: booking! };
+      return { payment, booking, parcel };
     },
     { idempotency: idem },
   );
@@ -566,7 +616,9 @@ export async function initiatePayment(
       amountMinor: prepared.payment.amountMinor,
       currency: 'ZMW',
       payerMsisdn: input.payerMsisdn,
-      description: `Bus-It ${prepared.booking.bookingReference}`,
+      description: prepared.booking
+        ? `Bus-It ${prepared.booking.bookingReference}`
+        : `Bus-It parcel ${prepared.parcel!.trackingNumber}`,
     });
     instruction = result.instruction;
     await deps.store.runTransaction(async (tx) => {

@@ -50,3 +50,7 @@ Thumbs.db
 next-env.d.ts
 playwright-report/
 test-results/
+
+# Local logs and JVM crash dumps
+*.log
+hs_err_pid*

@@ -220,7 +220,7 @@ service cloud.firestore {
       }
 
       // Trip events (status changes, assignments, notes): staff of the operator, platform.
-      match /events/{eventId} {
+      match /tripEvents/{eventId} {
         allow get, list: if isStaffOf(tripDoc(tripId).data.operatorId) || isPlatform();
       }
 
@@ -346,7 +346,7 @@ service cloud.firestore {
     match /parcels/{parcelId} {
       allow get, list: if isStaffWithRole(resource.data.operatorId, parcelReaderRoles()) || isPlatform();
 
-      match /events/{eventId} {
+      match /parcelEvents/{eventId} {
         allow get, list: if isStaffWithRole(
             get(/databases/$(database)/documents/parcels/$(parcelId)).data.operatorId,
             parcelReaderRoles())

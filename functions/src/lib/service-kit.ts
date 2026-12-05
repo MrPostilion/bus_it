@@ -17,6 +17,7 @@ import { AppError } from './errors.js';
 import { systemClock, type Clock } from './clock.js';
 import { newId } from './ids.js';
 import { firebaseAuthAdmin, type AuthAdmin } from './auth-admin.js';
+import { firebaseStorage } from './storage.js';
 import {
   firestoreStore,
   instant,
@@ -33,6 +34,14 @@ export interface Deps {
   authAdmin: AuthAdmin;
   clock: Clock;
   newId: () => string;
+  /** Object storage for rendered documents (ticket PDFs, parcel labels). Optional in tests. */
+  storage?: StoragePort;
+}
+
+/** Minimal object-storage port: write bytes, then hand back a short-lived signed URL. */
+export interface StoragePort {
+  putObject(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  signedUrl(path: string, expiresAtMs: number): Promise<string>;
 }
 
 let defaults: Deps | undefined;
@@ -43,6 +52,7 @@ export function defaultDeps(): Deps {
     authAdmin: firebaseAuthAdmin(),
     clock: systemClock,
     newId,
+    storage: firebaseStorage(),
   };
   return defaults;
 }

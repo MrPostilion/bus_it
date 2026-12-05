@@ -124,6 +124,21 @@ export const TICKET_TRANSITIONS: TransitionTable<TicketStatus> = {
 export const canTicketTransition = (from: TicketStatus, to: TicketStatus): boolean =>
   canTransition(TICKET_TRANSITIONS, from, to);
 
+/**
+ * Boarding moves ISSUED -> BOARDED only. Every other ticket status is a scan rejection, so the
+ * boarding pipeline uses this narrower table rather than the full ticket lifecycle.
+ */
+export const BOARDING_TRANSITIONS: TransitionTable<TicketStatus> = {
+  [TK.ISSUED]: [TK.BOARDED],
+  [TK.BOARDED]: [],
+  [TK.CANCELLED]: [],
+  [TK.USED]: [],
+  [TK.REFUNDED]: [],
+  [TK.EXPIRED]: [],
+};
+export const canBoardTicket = (from: TicketStatus, to: TicketStatus): boolean =>
+  canTransition(BOARDING_TRANSITIONS, from, to);
+
 const BK = BookingStatus;
 export const BOOKING_TRANSITIONS: TransitionTable<BookingStatus> = {
   [BK.PENDING_PAYMENT]: [BK.CONFIRMED, BK.EXPIRED, BK.CANCELLED, BK.PAYMENT_EXCEPTION],

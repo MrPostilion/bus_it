@@ -13,6 +13,7 @@ export * from './components/status-badge';
 export * from './components/data-table';
 export * from './components/time';
 export * from './components/seat-map';
+export * from './components/live-map';
 export * from './components/countdown';
 export * from './components/money-input';
 export * from './components/stat-card';

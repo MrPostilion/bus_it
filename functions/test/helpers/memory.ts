@@ -34,6 +34,7 @@ type Row = Record<string, unknown>;
 
 function clone<T>(v: T): T {
   if (v instanceof Instant || v instanceof GeoValue) return v;
+  if (v instanceof Date) return new Date(v.getTime()) as unknown as T;
   if (Array.isArray(v)) return v.map(clone) as unknown as T;
   if (v && typeof v === 'object') {
     const out: Row = {};

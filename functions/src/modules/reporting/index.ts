@@ -10,3 +10,4 @@
  * Rule: other modules call this module through service.ts exports, never its repository.
  */
 export {};
+export * from './handlers.js';

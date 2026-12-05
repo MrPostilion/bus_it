@@ -287,13 +287,73 @@ Last verified: 2026-12-04, repo `C:/Users/Ayanda/OneDrive/VScode/Bus-It`, branch
 - `[x]` `functions/src/lib/qr.ts` — Ed25519 ticket signing, `kid` rotation, manifest signature
 - `[x]` `functions/src/modules/payments/providers.ts` — provider port, mock adapter, signature helpers
 - `[x]` **15 new tests** (signature, replay window, refund caps, refund completion, idempotency)
-- `[ ]` `ticketing-*` (4 callables) and `boarding-*` (6 callables) not started
-- `[ ]` `payments-reconcilePending` scheduled job not written
-- `[~]` Webhook not exercised end to end (needs the emulator; Java missing)
+- `[x]` `ticketing-*` (4 callables): get, retrieve by reference, PDF link, reprint
+- `[x]` `boarding-*` (6 callables): validateScan, manualBoard, getManifest,
+  designateOfflineDevice, downloadOfflineManifest, syncOfflineEvents
+- `[x]` `BOARDING_TRANSITIONS` added to the shared state machines (ISSUED → BOARDED only)
+- `[x]` **29 new tests** (ticketing 11, boarding 18); functions total 212
+- `[x]` `payments-reconcilePending` scheduled job (`payments/background.ts`, europe-west1)
+- `[x]` `releaseExpiredHolds` + `onSeatWritten` (`inventory/background.ts`); sweeper also expires
+  `PENDING_PAYMENT` bookings and emits `BOOKING_CANCELLED` with `reason: 'HOLD_EXPIRED'`
+- `[x]` Outbox drain (`notifications/background.ts`): marks PROCESSED with `delivered: false`,
+  `MAX_ATTEMPTS = 5`, 30-day TTL. Nothing is sent — no provider is configured.
+- `[ ]` Ticket PDF rendering returns `NOT_IMPLEMENTED` (fails closed, no broken URL)
+- `[~]` Webhook not exercised end to end (needs the emulator; Java now installed)
+
+## 8d. Week 4 — tracking and crew operations (backend)
+
+- `[x]` `tracking-registerDevice` — tenant-owned `devices/{deviceId}`, assigned to the caller, audited
+- `[x]` `trips-startTrip` — SCHEDULED → BOARDING, assigned crew or `trip:manage`
+- `[x]` `trips-advanceTripStatus` — BOARDING → DEPARTED → IN_TRANSIT → ARRIVED via `TRIP_TRANSITIONS`
+- `[x]` `trips-completeTrip` — ARRIVED → COMPLETED, `isPublic: false`
+- `[x]` `trips-reportDelay` — sets `delayMinutes`, appends `DELAY_REPORTED`
+- `[x]` `tracking-publishLocations` — batch ≤120, rejects >5 min future and >24 h backlog,
+  writes `tripLocations/{tripId}` plus `history/{deviceId}_{ms}`, latest only moves forward
+- `[x]` `tracking-getFleetOverview` — tenant-scoped; returns trackable trips with their latest fix,
+  speed and a `stale` flag (>5 min), `generatedAt` (FR-TRK-005); output schema `fleetOverviewOutput`
+- `[x]` `advanceTripStatusInput` now allows `DEPARTED` (the state machine has no BOARDING → IN_TRANSIT)
+- `[x]` `estimateEta` — haversine distance + rounded-up ETA, default 60 km/h, parked fallback (FR-TRK-004)
+- `[x]` `tracking/gps-provider.ts` — `GpsProvider` port + `createMockGpsProvider()` behind
+  `assertNotProduction` ("MOCK — not for production") (FR-TRK-006)
+- `[x]` **27 new tests** in `functions/test/tracking.test.ts`
+- `[x]` Location-history TTL field `expiresAt` = recordedAt + 30 days (`HISTORY_TTL_DAYS`); the
+  Firestore TTL policy itself is a DevOps step (DATABASE_SCHEMA §4)
+- `[x]` Live-location rules — `tripLocations/{tripId}` public while `isPublic`, staff, platform;
+  `history` managers/platform via the parent trip; covered by the 2261-test rules suite
+- `[x]` `useTripLocation` in `packages/api-client` — `onSnapshot` on `tripLocations/{tripId}`
+- `[x]` `LiveMap` in `packages/ui` — MapLibre 5.24.1, imported on mount only (SSR-safe), blank
+  canvas with no `tileUrl` so no tile licence is needed in dev; markers, optional path, bounds fit
+- `[x]` Customer web `/track/[tripId]` — live position, speed, distance remaining, ETA with an
+  "estimate only" disclaimer, plus the map
+- `[x]` Operator web `/tracking` — live fleet map + vehicle table, gated on `tracking:fleet.read`
+- `[x]` Platform admin `/tracking` — operator picker, cross-tenant read via `targetOperatorId`
+- `[x]` `useFleetOverview` and the Week 4 trip-action hooks in `packages/api-client`
+  (`Week4CallableName` added to `WebCallableName`)
+- `[ ]` Flutter crew app — `apps/crew-mobile` is still a README stub (Flutter not installed)
+
+## 8e. Week 5 — parcels (backend)
+
+- `[x]` `parcels-registerParcel` — tenant-scoped, unique tracking number via `uniqueKeys`, signed
+  `BIP1` label token, `REGISTER` event, audited, idempotent (`KEY`)
+- `[x]` `parcels-scanParcel` — every action through `PARCEL_TRANSITIONS`; `LOAD`/`DEPART` need a
+  trip; accepts a signed label token or a tracking number; appends an immutable event
+- `[x]` `parcels-assignToTrip` — load/offload without a scan, audited
+- `[x]` `parcels-getTripParcelManifest` — LOADED and IN_TRANSIT parcels for one trip
+- `[x]` `parcels-trackParcel` — PUBLIC, no names or phone numbers, live trip only while loaded or
+  in transit
+- `[x]` `parcels-collectParcel` — 6-digit OTP, 5-attempt lockout, 72 h TTL, `parcelCollections/{id}`
+  created with `create()` so a duplicate collection is impossible, idempotent (`KEY`)
+- `[x]` `parcels-resendCollectionOtp` — new code, attempts reset, masked recipient, 7-day TTL grace
+- `[x]` `parcels-cancelParcel` — only from a cancellable status, `CANCEL` event, audited
+- `[x]` `parcelEventsPath` in `functions/src/lib/paths.ts`
+- `[x]` **23 tests** in `functions/test/parcels.test.ts`
+- `[ ]` Mobile-money parcel payment fails closed with `NOT_IMPLEMENTED` until the provider flow
+- `[ ]` Parcel label PDF and the web/mobile scan flows
+- `[ ]` SMS OTP delivery (the OTP is stored hashed; nothing is sent yet)
 
 ## 9. Verification run
 
-Run from the repo root on 2026-12-04 after Week 2 landed.
+Run from the repo root on 2026-12-04 after Week 3 landed.
 
 | Command                | Result                                                                             |
 | ---------------------- | ---------------------------------------------------------------------------------- |
@@ -301,7 +361,8 @@ Run from the repo root on 2026-12-04 after Week 2 landed.
 | `npm run typecheck`    | **pass** — 10 workspaces, 0 errors                                                 |
 | `npm run lint`         | **pass** — `eslint .`, 0 problems                                                  |
 | `npm run format:check` | **pass** — all files Prettier-clean                                                |
-| `npm test`             | **pass** — 310 tests in 8 workspaces                                               |
+| `npm test`             | **pass** — 430 tests in 8 workspaces                                               |
+| `npm run test:rules`   | **pass** — 4 files, 2261 tests, 0 failed (emulator, Firestore 8086)                |
 | `npm run build:web`    | **pass** — platform-admin, operator-web, agent-web, customer-web all `next build`  |
 
 Test breakdown:
@@ -309,15 +370,19 @@ Test breakdown:
 | Workspace              | Files  | Tests   |
 | ---------------------- | ------ | ------- |
 | `@bus-it/api-client`   | 2      | 7       |
-| `@bus-it/shared`       | 4      | 63      |
+| `@bus-it/shared`       | 4      | 68      |
 | `@bus-it/ui`           | 3      | 19      |
-| `@bus-it/functions`    | 12     | 183     |
+| `@bus-it/functions`    | 18     | 298     |
 | `@bus-it/operator-web` | 3      | 20      |
 | `@bus-it/seed`         | 3      | 18      |
-| **Total**              | **27** | **310** |
+| **Total**              | **33** | **430** |
 
-Not executed: `@bus-it/rules-tests` (91 tests, needs Java), `functions/test/integration/`,
-Playwright e2e (needs a running app + emulators), seed against a live emulator.
+`@bus-it/rules-tests` is generated from the rules matrix, so its count (2261) is far larger than the 91
+hand-written cases it started with. It needs Java on `PATH` and a free Firestore port (8086, so it does not
+collide with the demo emulator on 8085).
+
+Not executed: `functions/test/integration/`, Playwright e2e (needs a running app + emulators), seed against
+a live emulator.
 
 ---
 

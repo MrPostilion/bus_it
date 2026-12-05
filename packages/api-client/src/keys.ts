@@ -11,6 +11,8 @@ export const queryKeys = {
   routes: ['fs', 'routes'],
   trips: ['fs', 'trips'],
   tripSeats: ['fs', 'tripSeats'],
+  tripLocation: ['fs', 'tripLocation'],
+  fleet: ['callable', 'fleetOverview'],
   seatHolds: ['fs', 'seatHolds'],
   bookings: ['fs', 'bookings'],
   cashierShifts: ['fs', 'cashierShifts'],

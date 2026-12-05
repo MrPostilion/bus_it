@@ -13,6 +13,9 @@ export const closeShift = callable('payments-closeShift', (input, ctx) =>
 export const reconcileShift = callable('payments-reconcileShift', (input, ctx) =>
   svc.reconcileShift(defaultDeps(), toServiceCtx(ctx), input),
 );
+export const setCommissionRule = callable('payments-setCommissionRule', (input, ctx) =>
+  svc.setCommissionRule(defaultDeps(), toServiceCtx(ctx), input),
+);
 
 export const initiatePayment = callable('payments-initiatePayment', (input, ctx) =>
   pay.initiatePayment(defaultDeps(), toServiceCtx(ctx), input),

@@ -27,8 +27,17 @@ export const WEEK2_CALLABLE_NAMES = (Object.keys(CALLABLES) as CallableName[]).f
   (n) => CALLABLES[n].week === 2,
 ) as Week2CallableName[];
 
-/** Every callable the web apps may call today (weeks 1 and 2). */
-export type WebCallableName = Week1CallableName | Week2CallableName;
+/** Callables registered for roadmap week 4 (tracking and crew trip actions). */
+export type Week4CallableName = {
+  [K in CallableName]: (typeof CALLABLES)[K]['week'] extends 4 ? K : never;
+}[CallableName];
+
+export const WEEK4_CALLABLE_NAMES = (Object.keys(CALLABLES) as CallableName[]).filter(
+  (n) => CALLABLES[n].week === 4,
+) as Week4CallableName[];
+
+/** Every callable the web apps may call today (weeks 1, 2 and 4). */
+export type WebCallableName = Week1CallableName | Week2CallableName | Week4CallableName;
 
 function zodFields(error: z.ZodError): Record<string, string[]> {
   const fields: Record<string, string[]> = {};

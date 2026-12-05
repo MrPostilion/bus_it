@@ -5,7 +5,7 @@
   "description": "Firestore and Storage security-rules tests (emulator required: Java 11+)",
   "type": "module",
   "scripts": {
-    "test:rules": "cd ../.. && npx firebase-tools emulators:exec --only firestore,storage --project demo-bus-it \"npx vitest run --config tests/rules/vitest.config.ts\"",
+    "test:rules": "cd ../.. && npx firebase-tools emulators:exec --config firebase.rules-test.json --only firestore,storage --project demo-bus-it \"npx vitest run --config tests/rules/vitest.config.ts\"",
     "test:rules:run": "vitest run --config vitest.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

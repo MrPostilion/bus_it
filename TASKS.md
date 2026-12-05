@@ -74,7 +74,7 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 
 - [x] [Security] Full `firestore.rules` for all collections (read isolation, write denial) (NFR-SEC-001, NFR-TEST-003)
 - [x] [Security] Full `storage.rules`
-- [x] [Security] Rules tests with `@firebase/rules-unit-testing` written (91 tests, type-check clean); NOT executed — needs Java 11+ (AC-15)
+- [x] [Security] Rules tests with `@firebase/rules-unit-testing` written and **executed green** — 4 files, 2261 tests, 0 failed (AC-15)
 - [x] [Security] Deny-all placeholder rules in place
 - DoD
   - [ ] [Reviewer] Review rules vs DATABASE_SCHEMA.md access column; [Planner] TASKS.md
@@ -141,7 +141,7 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 - [x] [Backend] `inventory-holdSeats`: all-or-nothing transactional hold, 10 min, expired counts available (FR-INV-002, FR-INV-003, ADR 0003)
 - [x] [Backend] Limits: 6 seats per booking, 2 active holds per user, one extension (FR-INV-005)
 - [x] [Backend] `inventory-releaseHold`; `inventory-blockSeats` audited (FR-INV-006)
-- [ ] [Backend] Hold sweeper scheduled job in europe-west1 (FR-INV-003)
+- [x] [Backend] Hold sweeper scheduled job in europe-west1 (FR-INV-003) — `releaseExpiredHolds` + `onSeatWritten` in `inventory/background.ts`
 - [ ] [QA] Emulator concurrency test: N parallel holds on one seat, exactly one wins (AC-4, NFR-TEST-002)
 - [x] [QA] Unit test: expired hold re-takeable without sweeper
 - DoD
@@ -155,7 +155,7 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 - [x] [Backend] `bookings-getBooking`, `lookupBooking` (ref + verified phone), `listBookings` (FR-BKG-005)
 - [x] [Backend] `bookings-cancelBooking` with state machine (refund policy stub) (FR-INV-004)
 - [x] [Backend] `payments-openShift`, `closeShift`, `reconcileShift` (FR-CTR-002, FR-CTR-003)
-- [ ] [Backend] Booking expiry job releasing unpaid bookings
+- [x] [Backend] Booking expiry job releasing unpaid bookings — the hold sweeper also expires `PENDING_PAYMENT` bookings and emits `BOOKING_CANCELLED` with `reason: 'HOLD_EXPIRED'`
 - [ ] [QA] Emulator test: counter and online sales draw from same inventory (AC-6)
 - DoD
   - [ ] [Security] Rules for bookings/shifts; [Docs] API doc; [Reviewer] review; [Planner] TASKS.md
@@ -199,7 +199,7 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 - [x] [Payment] Confirmation transaction: payment SUCCESSFUL, booking CONFIRMED, seats BOOKED, tickets, ledger (FR-PAY-005)
 - [x] [Payment] Amount/currency mismatch raises exception, no confirmation (FR-PAY-006)
 - [x] [Payment] Late confirmation after hold expiry to PAYMENT_EXCEPTION (FR-PAY-007)
-- [x] [Payment] `getPaymentStatus` and scheduled status reconciliation of PENDING (FR-PAY-008) - callable done, scheduled job open
+- [x] [Payment] `getPaymentStatus` and scheduled status reconciliation of PENDING (FR-PAY-008) — `reconcilePending` onSchedule in `payments/background.ts`
 - [x] [Payment] Append-only ledger entries: gross, fees, commission placeholder (FR-FIN-002, NFR-INT-002)
 - [x] [Payment] `requestRefund`, `decideRefund` workflow + reversing ledger entries (FR-PAY-008)
 - [x] [Payment] `resolvePaymentException`; wire `trips-cancelTrip` to refunds (FR-TRP-005, FR-ADM-003)
@@ -216,21 +216,21 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 - [x] [Security] Ed25519 key management: Secret Manager, `kid`, rotation procedure (ADR 0008, FR-TKT-002)
 - [x] [Backend] Ticket issuance per passenger seat (FR-TKT-001)
 - [x] [Backend] QR token sign/verify using shared `qr.ts` (FR-TKT-002)
-- [ ] [Backend] `ticketing-getTicket`, `retrieveTickets` (FR-BKG-005)
+- [x] [Backend] `ticketing-getTicket`, `retrieveTickets` (FR-BKG-005)
 - [ ] [Backend] PDF ticket generation (A4 + counter print) with brand logo; Storage signed URL (FR-TKT-003)
-- [ ] [Backend] `getTicketPdf`, `reprintTicket` with count and audit (FR-CTR-004)
-- [ ] [QA] Test: tickets only after verified payment or authorised cash (AC-5)
+- [~] [Backend] `getTicketPdf`, `reprintTicket` with count and audit (FR-CTR-004) — `reprintTicket` returns `ticketView`; `getTicketPdf` fails closed with `NOT_IMPLEMENTED` until PDF rendering lands
+- [x] [QA] Test: tickets only after verified payment or authorised cash (AC-5)
 - DoD
   - [ ] [Security] Storage rules for tickets; [Docs] API doc; [Reviewer] review; [Planner] TASKS.md
 
 ### Boarding online (Backend)
 
-- [ ] [Backend] `boarding-validateScan` pipeline GREEN/RED/AMBER (FR-BRD-001, FR-BRD-002)
-- [ ] [Backend] Concurrency-safe boarding, exactly once (FR-BRD-003)
-- [ ] [Backend] `manualBoard` audited (FR-BRD-004)
-- [ ] [Backend] `getManifest` and boarding stats (FR-BRD-008)
-- [ ] [Backend] Offline: `designateOfflineDevice`, `downloadOfflineManifest` (signed), `syncOfflineEvents` idempotent (FR-BRD-005..007, ADR 0017)
-- [ ] [QA] Emulator tests: duplicate scan, wrong trip, tampered signature, offline sync replay (AC-7)
+- [x] [Backend] `boarding-validateScan` pipeline GREEN/RED/AMBER (FR-BRD-001, FR-BRD-002)
+- [x] [Backend] Concurrency-safe boarding, exactly once (FR-BRD-003)
+- [x] [Backend] `manualBoard` audited (FR-BRD-004)
+- [x] [Backend] `getManifest` and boarding stats (FR-BRD-008)
+- [x] [Backend] Offline: `designateOfflineDevice`, `downloadOfflineManifest` (signed), `syncOfflineEvents` idempotent (FR-BRD-005..007, ADR 0017)
+- [~] [QA] Emulator tests: duplicate scan, wrong trip, tampered signature, offline sync replay (AC-7) — unit tests cover the pipeline and idempotency; emulator run still open
 - DoD
   - [ ] [Security] Rules for boarding; [Docs] API doc; [Reviewer] review; [Planner] TASKS.md
 
@@ -270,24 +270,24 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 
 ### Tracking and trip operations (Backend)
 
-- [ ] [Backend] `tracking-registerDevice` (FR-TRK-001)
-- [ ] [Backend] `trips-startTrip`, `advanceTripStatus`, `completeTrip` with assigned-crew check (FR-CRW-002, FR-TRP-003)
-- [ ] [Backend] `trips-reportDelay` + notification outbox event (FR-TRP-006)
-- [ ] [Backend] `tracking-publishLocations` batch ingest to RTDB/Firestore `tripLocations`, no PII (FR-TRK-001, FR-TRK-003, ADR 0006)
-- [ ] [Backend] Tracking only active while trip in progress; stops on completion (FR-TRK-003)
-- [ ] [Backend] ETA/distance helper using shared `geo.ts` (FR-TRK-004)
-- [ ] [Backend] GPS provider interface + mock simulator, `assertNotProduction()` (FR-TRK-006)
-- [ ] [Backend] `tracking-getFleetOverview` (FR-TRK-007)
-- [ ] [Database] Indexes and TTL for location history (NFR-RET-001)
-- [ ] [Security] Rules for live-location reads (customers with active ticket only / public tracking token)
-- [ ] [QA] Emulator tests: unassigned crew rejected, out-of-order batches, duplicate batches
+- [x] [Backend] `tracking-registerDevice` (FR-TRK-001)
+- [x] [Backend] `trips-startTrip`, `advanceTripStatus`, `completeTrip` with assigned-crew check (FR-CRW-002, FR-TRP-003)
+- [x] [Backend] `trips-reportDelay` + notification outbox event (FR-TRP-006) — appends `DELAY_REPORTED`; the outbox drain records the event
+- [x] [Backend] `tracking-publishLocations` batch ingest to RTDB/Firestore `tripLocations`, no PII (FR-TRK-001, FR-TRK-003, ADR 0006)
+- [x] [Backend] Tracking only active while trip in progress; stops on completion (FR-TRK-003) — `TRACKABLE_TRIP_STATUSES` gate
+- [x] [Backend] ETA/distance helper using shared `geo.ts` (FR-TRK-004) — `estimateEta` in `tracking/service.ts`
+- [x] [Backend] GPS provider interface + mock simulator, `assertNotProduction()` (FR-TRK-006) — `tracking/gps-provider.ts`
+- [x] [Backend] `tracking-getFleetOverview` (FR-TRK-007) — returns `{ok:true}` until the reporting payload lands in Week 5
+- [ ] [Database] Indexes and TTL for location history (NFR-RET-001) — `expiresAt` written (30 days); TTL policy not yet declared
+- [x] [Security] Rules for live-location reads (customers with active ticket only / public tracking token) — `tripLocations` public while `isPublic`, staff, platform; `history` managers/platform
+- [~] [QA] Emulator tests: unassigned crew rejected, out-of-order batches, duplicate batches — unit tests cover all three; emulator run open
 - DoD
   - [ ] [Docs] API doc; [Reviewer] review; [Planner] TASKS.md
 
 ### Web maps (Frontend)
 
 - [ ] [Frontend] Shared MapLibre component with configurable tile URL and attribution (FR-TRK-005)
-- [ ] [Frontend] Customer web live journey tracking page: location, route, ETA disclaimer (AC-8, FR-TRK-004)
+- [~] [Frontend] Customer web live journey tracking page: location, route, ETA disclaimer (AC-8, FR-TRK-004) — `/track/[tripId]` with live `useTripLocation`; map view waits on the MapLibre component
 - [ ] [Frontend] Operator web live fleet map (FR-TRK-007)
 - [ ] [Frontend] Platform admin fleet overview
 - [ ] [QA] Playwright: simulated GPS movement visible within 3 s (NFR-PERF-002)
@@ -334,14 +334,14 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 ### Reporting and finance (Backend/Payment)
 
 - [ ] [Backend] Stats aggregation via outbox/triggers (daily counters) (FR-RPT-001)
-- [ ] [Backend] `reporting-getOperatorDashboard`, `getSalesReport` with filters (FR-RPT-001, FR-RPT-002)
-- [ ] [Backend] `reporting-exportReport` CSV via signed URL, audited (FR-RPT-003)
+- [x] [Backend] `reporting-getOperatorDashboard`, `getSalesReport` with filters (FR-RPT-001, FR-RPT-002)
+- [x] [Backend] `reporting-exportReport` CSV via signed URL, audited (FR-RPT-003)
 - [ ] [Backend] Passenger manifest reports (FR-RPT-004)
-- [ ] [Backend] `reporting-getPlatformDashboard`, `listTransactions` (FR-ADM-001, FR-ADM-002)
-- [ ] [Payment] `payments-setCommissionRule` versioned rules (FR-FIN-001)
+- [x] [Backend] `reporting-getPlatformDashboard`, `listTransactions` (FR-ADM-001, FR-ADM-002)
+- [x] [Payment] `payments-setCommissionRule` versioned rules (FR-FIN-001)
 - [ ] [Payment] Commission calculation and ledger entries on confirmation/refund (FR-FIN-002)
-- [ ] [Payment] `generateSettlement`, `confirmSettlement` (manual, no custody) (FR-FIN-003)
-- [ ] [Backend] `audit-queryAuditLogs`, `createSupportCase` (FR-ADM-004, FR-ADM-005)
+- [x] [Payment] `generateSettlement`, `confirmSettlement` (manual, no custody) (FR-FIN-003)
+- [x] [Backend] `audit-queryAuditLogs`, `createSupportCase` (FR-ADM-004, FR-ADM-005)
 - [ ] [QA] Reconciliation test: ledger totals equal payments minus refunds (AC-14)
 - DoD
   - [ ] [Database] Indexes; [Security] rules; [Docs] API doc; [Reviewer] review; [Planner] TASKS.md
@@ -349,11 +349,11 @@ Legend: `[x]` done and working; `[ ]` open; `[ ] (in progress — Role)` being w
 ### Notifications
 
 - [ ] [Backend] Outbox dispatcher with retries and delivery status (FR-NTF-002, ADR 0015)
-- [ ] [Backend] FCM push and `registerPushToken` (FR-NTF-002)
+- [x] [Backend] FCM push and `registerPushToken` (FR-NTF-002)
 - [ ] [Backend] SMS provider interface + MOCK adapter (FR-NTF-002, NFR-DEV-001)
 - [ ] [Backend] Templates: booking/payment confirmation, departure reminder, cancellation, delay, parcel events (FR-NTF-001)
 - [ ] [Backend] WhatsApp interface + mock (P2, optional)
-- [ ] [Backend] `retryNotification`
+- [x] [Backend] `retryNotification`
 - [ ] [QA] Test: notification failure does not break booking
 
 ### Admin UIs

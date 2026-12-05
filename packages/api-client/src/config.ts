@@ -19,6 +19,10 @@ export const DEFAULT_PROJECT_ID = 'bus-it-dev';
 
 export const USE_EMULATORS = process.env.NEXT_PUBLIC_USE_EMULATORS === 'true';
 export const EMULATOR_HOST = process.env.NEXT_PUBLIC_EMULATOR_HOST || '127.0.0.1';
+/** Firestore emulator port. 8080 is often taken by other local servers, so the suite uses 8085. */
+export const FIRESTORE_EMULATOR_PORT = Number(
+  process.env.NEXT_PUBLIC_FIRESTORE_EMULATOR_PORT || 8085,
+);
 export const FUNCTIONS_REGION = process.env.NEXT_PUBLIC_FUNCTIONS_REGION || 'africa-south1';
 
 /** Configurable application name (ADR 0018); defaults to the brand name. */

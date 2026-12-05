@@ -139,22 +139,28 @@ service firebase.storage {
     // Parcel photos: taken at registration (operator must be ACTIVE to register).
     match /operators/{operatorId}/parcelPhotos/{fileName} {
       allow read: if isStaff(operatorId, parcelRoles(), readableStatuses()) || isPlatform();
-      allow create: if isStaff(operatorId, parcelRoles(), ['ACTIVE'])
+      // Evidence is create-only: `resource == null` rejects an overwrite even where the
+      // emulator would otherwise classify it as a create.
+      allow create: if resource == null
+        && isStaff(operatorId, parcelRoles(), ['ACTIVE'])
         && safeName(fileName)
         && isImage()
         && maxBytes(5 * 1024 * 1024)
         && uploadedBySelf();
+      allow update, delete: if false;
     }
 
     // Proof-of-collection signatures: collection of already-accepted parcels continues while
     // an operator is SUSPENDED, so ACTIVE or SUSPENDED.
     match /operators/{operatorId}/parcelSignatures/{fileName} {
       allow read: if isStaff(operatorId, parcelRoles(), readableStatuses()) || isPlatform();
-      allow create: if isStaff(operatorId, parcelRoles(), readableStatuses())
+      allow create: if resource == null
+        && isStaff(operatorId, parcelRoles(), readableStatuses())
         && safeName(fileName)
         && isImage()
         && maxBytes(512 * 1024)
         && uploadedBySelf();
+      allow update, delete: if false;
     }
 
     // tickets/, exports/, settlements/ and anything else: server-only (Admin SDK) and

@@ -6,7 +6,12 @@
  * cash sales increment `cashSalesMinor`/`ticketsSold` in the booking transaction, so the
  * expected cash at close is `openingFloatMinor + cashSalesMinor`.
  */
-import type { closeShiftInput, openShiftInput, reconcileShiftInput } from '@bus-it/shared';
+import type {
+  closeShiftInput,
+  openShiftInput,
+  reconcileShiftInput,
+  setCommissionRuleInput,
+} from '@bus-it/shared';
 import {
   addMinor,
   AppErrorCode,
@@ -19,11 +24,13 @@ import {
   subtractMinor,
   UniqueKeyKind,
   type CashierShiftDoc,
+  type CommissionRuleDoc,
   type StationDoc,
 } from '@bus-it/shared';
 import type { z } from 'zod';
-import { requireTenant } from '../../lib/auth-context.js';
+import { requireTenant, resolveTenant } from '../../lib/auth-context.js';
 import { AppError } from '../../lib/errors.js';
+import { instant } from '../../lib/store.js';
 import {
   assertOperatorActive,
   assertUniquesFree,
@@ -256,5 +263,74 @@ export async function reconcileShift(
       after: { status: CashierShiftStatus.RECONCILED },
     });
     return { id: shift.id };
+  });
+}
+
+// ---------------------------------------------------------------- payments-setCommissionRule
+
+/**
+ * Creates a new commission-rule version for an operator and supersedes the previous one.
+ * Versions are append-only: the old rule keeps its terms and gains `supersededBy`/`effectiveTo`,
+ * so historical ledger entries still resolve to the rule that priced them.
+ */
+export async function setCommissionRule(
+  deps: Deps,
+  ctx: ServiceCtx,
+  input: z.infer<typeof setCommissionRuleInput>,
+) {
+  const scope = resolveTenant(ctx.actor);
+  if (!ctx.actor.isPlatform && scope.operatorId !== input.operatorId) {
+    throw new AppError(AppErrorCode.TENANT_MISMATCH, 'Not permitted for this operator');
+  }
+  const now = nowOf(deps);
+  const effectiveFrom = instant(new Date(input.effectiveFrom));
+  const id = deps.newId();
+
+  return deps.store.runTransaction(async (tx) => {
+    await loadOperator(tx, input.operatorId);
+    const existing = await tx.query<CommissionRuleDoc>(Collections.COMMISSION_RULES, [
+      { field: 'operatorId', op: '==', value: input.operatorId },
+    ]);
+    const version = existing.reduce((n, r) => Math.max(n, r.version), 0) + 1;
+    const current = existing.find((r) => r.supersededBy === null) ?? null;
+
+    const doc: CommissionRuleDoc = {
+      id,
+      operatorId: input.operatorId,
+      version,
+      ticketPercentBp: input.ticketPercentBp,
+      bookingFeeMinor: input.bookingFeeMinor,
+      bookingFeeBorneBy: input.bookingFeeBorneBy,
+      parcelPercentBp: input.parcelPercentBp,
+      parcelFixedFeeMinor: input.parcelFixedFeeMinor,
+      exempt: input.exempt,
+      exemptRouteIds: input.exemptRouteIds,
+      effectiveFrom,
+      effectiveTo: null,
+      supersededBy: null,
+      createdAt: now,
+      createdBy: ctx.actor.uid,
+      reason: input.reason,
+    };
+    tx.create(Collections.COMMISSION_RULES, id, asDoc(doc));
+
+    if (current) {
+      tx.update(Collections.COMMISSION_RULES, current.id, {
+        supersededBy: id,
+        effectiveTo: effectiveFrom,
+      } as unknown as Record<string, unknown>);
+    }
+
+    audit(tx, ctx, {
+      action: 'payments.setCommissionRule',
+      resourceType: 'commissionRule',
+      resourceId: id,
+      operatorId: input.operatorId,
+      reason: input.reason,
+      before: current ? { version: current.version } : null,
+      after: { version, ticketPercentBp: input.ticketPercentBp },
+    });
+
+    return { id, version };
   });
 }

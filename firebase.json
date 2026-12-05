@@ -9,10 +9,7 @@
     }
   ],
   "firestore": {
-    "database": "(default)",
-    "location": "africa-south1",
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "port": 8085
   },
   "storage": {
     "rules": "storage.rules"
@@ -43,7 +40,7 @@
     "singleProjectMode": true,
     "auth": { "port": 9099 },
     "functions": { "port": 5001 },
-    "firestore": { "port": 8080 },
+    "firestore": { "port": 8085 },
     "storage": { "port": 9199 },
     "eventarc": { "port": 9299 },
     "hosting": { "port": 5000 },

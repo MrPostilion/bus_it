@@ -124,6 +124,11 @@ export function publicKeys(): { kid: string; publicKey: string }[] {
   return [{ kid: key.kid, publicKey: key.publicKeyPem }];
 }
 
+/** Key id used for tokens signed right now. */
+export function currentKeyId(): string {
+  return currentKeyPair().kid;
+}
+
 /** Signature over an offline manifest: sha256 of the canonical entries JSON + tripId + version. */
 export function signManifest(canonical: string): string {
   const key = currentKeyPair();

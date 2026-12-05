@@ -13,6 +13,7 @@ export * from './parcels.js';
 export * from './time.js';
 export * from './geo.js';
 export * from './qr.js';
+export * from './pdf.js';
 export * from './types/documents.js';
 export * from './schemas/index.js';
 export * from './callables.js';

@@ -20,7 +20,7 @@ export const tripActionInput = z.strictObject({ tripId: docId, deviceId: docId }
 export const advanceTripStatusInput = z.strictObject({
   tripId: docId,
   deviceId: docId,
-  toStatus: z.enum(TRIP_STATUS_VALUES).extract(['BOARDING', 'IN_TRANSIT', 'ARRIVED']),
+  toStatus: z.enum(TRIP_STATUS_VALUES).extract(['BOARDING', 'DEPARTED', 'IN_TRANSIT', 'ARRIVED']),
 });
 export const reportDelayInput = z.strictObject({
   tripId: docId,
@@ -56,3 +56,24 @@ export const publishLocationsOutput = z.object({
   latestUpdated: z.boolean(),
 });
 export const fleetOverviewInput = z.strictObject({ targetOperatorId: docId.optional() });
+
+/** One row of the live fleet map: a trackable trip plus its latest fix, if any. */
+export const fleetVehicle = z.object({
+  tripId: docId,
+  busRegistration: z.string(),
+  originCityId: z.string(),
+  destinationCityId: z.string(),
+  status: z.enum(TRIP_STATUS_VALUES),
+  departureAt: isoDateTime,
+  lat: latitude.nullable(),
+  lng: longitude.nullable(),
+  speedKph: z.number().nullable(),
+  recordedAt: isoDateTime.nullable(),
+  /** true when the last fix is older than the staleness window. */
+  stale: z.boolean(),
+});
+export type FleetVehicle = z.infer<typeof fleetVehicle>;
+export const fleetOverviewOutput = z.object({
+  vehicles: z.array(fleetVehicle),
+  generatedAt: isoDateTime,
+});

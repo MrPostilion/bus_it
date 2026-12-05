@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, Landmark, LayoutDashboard, MapPin, ScrollText } from 'lucide-react';
+import { Building2, Landmark, LayoutDashboard, MapPin, Navigation, ScrollText } from 'lucide-react';
 import { APP_NAME, Permission, useAuth, useGuardDecision } from '@bus-it/api-client';
 import { PLATFORM_ROLES } from '@bus-it/shared';
 import { AppShell, GuardScreen, humanizeEnum, type NavItem } from '@bus-it/ui';
@@ -48,6 +48,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     { href: '/stations', label: 'Stations', icon: Landmark },
     ...(auth.has(Permission.AUDIT_READ)
       ? [{ href: '/audit', label: 'Audit log', icon: ScrollText }]
+      : []),
+    ...(auth.has(Permission.TRACKING_READ_FLEET)
+      ? [{ href: '/tracking', label: 'Live map', icon: Navigation }]
       : []),
   ];
 

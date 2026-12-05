@@ -16,6 +16,18 @@ export const tripSeatsPath = (tripId: string): string =>
 export const tripEventsPath = (tripId: string): string =>
   `${Collections.TRIPS}/${tripId}/${Subcollections.TRIP_EVENTS}`;
 
+/** trips/{tripId}/boardingEvents — immutable scan log (docs/adr/0017). */
+export const tripBoardingEventsPath = (tripId: string): string =>
+  `${Collections.TRIPS}/${tripId}/${Subcollections.BOARDING_EVENTS}`;
+
+/** tripLocations/{tripId}/history — immutable GPS fixes, TTL-expired (Week 4). */
+export const tripLocationHistoryPath = (tripId: string): string =>
+  `${Collections.TRIP_LOCATIONS}/${tripId}/${Subcollections.LOCATION_HISTORY}`;
+
+/** parcels/{parcelId}/parcelEvents — immutable parcel timeline (Week 5). */
+export const parcelEventsPath = (parcelId: string): string =>
+  `${Collections.PARCELS}/${parcelId}/${Subcollections.PARCEL_EVENTS}`;
+
 export type ScheduleResourceType = 'BUS' | 'CREW';
 
 /** scheduleLocks/{BUS|CREW}__{resourceId}. */

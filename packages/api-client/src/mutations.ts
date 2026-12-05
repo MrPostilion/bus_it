@@ -62,6 +62,14 @@ const INVALIDATES: Readonly<Record<WebCallableName, readonly (readonly string[])
   'payments-openShift': [queryKeys.cashierShifts],
   'payments-closeShift': [queryKeys.cashierShifts],
   'payments-reconcileShift': [queryKeys.cashierShifts],
+  // ---- week 4
+  'tracking-registerDevice': [],
+  'tracking-publishLocations': [queryKeys.tripLocation, queryKeys.fleet],
+  'tracking-getFleetOverview': [],
+  'trips-startTrip': [queryKeys.trips, queryKeys.fleet],
+  'trips-advanceTripStatus': [queryKeys.trips, queryKeys.fleet],
+  'trips-completeTrip': [queryKeys.trips, queryKeys.fleet],
+  'trips-reportDelay': [queryKeys.trips],
 };
 
 /**
@@ -182,3 +190,18 @@ export const useCloseShift = (o?: Opts<'payments-closeShift'>) =>
   useCallable('payments-closeShift', o);
 export const useReconcileShift = (o?: Opts<'payments-reconcileShift'>) =>
   useCallable('payments-reconcileShift', o);
+
+// ---- week 4: tracking and crew
+export const useRegisterDevice = (o?: Opts<'tracking-registerDevice'>) =>
+  useCallable('tracking-registerDevice', o);
+export const usePublishLocations = (o?: Opts<'tracking-publishLocations'>) =>
+  useCallable('tracking-publishLocations', o);
+export const useFleetOverview = (o?: Opts<'tracking-getFleetOverview'>) =>
+  useCallable('tracking-getFleetOverview', o);
+export const useStartTrip = (o?: Opts<'trips-startTrip'>) => useCallable('trips-startTrip', o);
+export const useAdvanceTripStatus = (o?: Opts<'trips-advanceTripStatus'>) =>
+  useCallable('trips-advanceTripStatus', o);
+export const useCompleteTrip = (o?: Opts<'trips-completeTrip'>) =>
+  useCallable('trips-completeTrip', o);
+export const useReportDelay = (o?: Opts<'trips-reportDelay'>) =>
+  useCallable('trips-reportDelay', o);
