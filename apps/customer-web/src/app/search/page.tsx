@@ -24,6 +24,7 @@ import {
   humanizeEnum,
 } from '@bus-it/ui';
 import { SiteHeader } from '@/components/site-header';
+import { BusArt } from '@/components/bus-art';
 
 type Sort = 'DEPARTURE' | 'PRICE' | 'DURATION';
 
@@ -90,6 +91,15 @@ function SearchResults() {
     () => new Map((cities.data ?? []).map((c) => [c.id, c.name])),
     [cities.data],
   );
+  const label = (id: string): string => {
+    const name = cityName.get(id);
+    if (name) return name;
+    return id
+      .split(/[-_\s]+/)
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(' ');
+  };
   const results = search.data?.results ?? [];
   const operatorEntries = Object.entries(known);
 
@@ -109,7 +119,7 @@ function SearchResults() {
       <SiteHeader />
       <main id="main" className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-6">
         <PageHeader
-          title={`${cityName.get(from) ?? from} to ${cityName.get(to) ?? to}`}
+          title={`${label(from)} to ${label(to)}`}
           description={`${date} - ${passengers} passenger${passengers === 1 ? '' : 's'}. Times shown in Africa/Lusaka (CAT).`}
           actions={
             <Button asChild variant="outline">
@@ -192,7 +202,7 @@ function SearchResults() {
           </Alert>
         ) : null}
 
-        {!search.isPending && search.isSuccess && results.length === 0 ? (
+        {!search.isPending && results.length === 0 ? (
           <EmptyState
             title="No departures found"
             description="Try another date, or relax the filters."
@@ -213,29 +223,40 @@ function SearchResults() {
               {results.map((r) => (
                 <li key={r.tripId}>
                   <Card>
-                    <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex flex-col gap-1">
-                        <p className="font-semibold text-navy-900">{r.operatorName}</p>
-                        <p className="text-sm">
+                    <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      <BusArt variant="card" className="h-16 w-24 shrink-0" />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-navy-900">{r.operatorName}</p>
+                          <span className="rounded-full bg-leaf-100 px-2 py-0.5 text-[11px] font-semibold text-leaf-800">
+                            {r.busType ? humanizeEnum(r.busType) : 'Standard bus'}
+                          </span>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
                           {r.boardingStationName} to {r.alightingStationName}
                         </p>
-                        <p className="text-xs text-muted-foreground">
-                          {r.busType ? humanizeEnum(r.busType) : 'Standard bus'}
-                          {r.amenities.length > 0
-                            ? ` - ${r.amenities.map(humanizeEnum).join(', ')}`
-                            : ''}
-                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                          <span className="font-medium">
+                            <LusakaTime value={r.departureAt} />
+                          </span>
+                          <span aria-hidden="true" className="text-muted-foreground">
+                            →
+                          </span>
+                          <span className="font-medium">
+                            <LusakaTime value={r.arrivalAt} />
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {Math.floor(r.durationMinutes / 60)}h {r.durationMinutes % 60}m
+                          </span>
+                        </div>
+                        {r.amenities.length > 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            {r.amenities.map(humanizeEnum).join(' · ')}
+                          </p>
+                        ) : null}
                       </div>
-                      <div className="text-sm">
-                        <p className="font-medium">
-                          <LusakaTime value={r.departureAt} />
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          Arrives <LusakaTime value={r.arrivalAt} /> ({r.durationMinutes} min)
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 sm:flex-col sm:items-end">
-                        <span className="text-lg font-bold tabular-nums text-navy-900">
+                      <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
+                        <span className="text-xl font-bold tabular-nums text-navy-900">
                           {formatZmw(r.fareMinor)}
                         </span>
                         <StatusBadge
@@ -244,23 +265,26 @@ function SearchResults() {
                             r.seatsAvailable > 0 ? `${r.seatsAvailable} seats left` : 'Fully booked'
                           }
                         />
+                        <Button asChild variant="accent" disabled={r.seatsAvailable === 0}>
+                          <Link
+                            href={{
+                              pathname: `/trips/${r.tripId}`,
+                              query: {
+                                boardingStopId: r.boardingStopId,
+                                alightingStopId: r.alightingStopId,
+                                fare: String(r.fareMinor),
+                                passengers: String(passengers),
+                              },
+                            }}
+                          >
+                            Select
+                            <span className="sr-only">
+                              {' '}
+                              seats on the {r.operatorName} departure
+                            </span>
+                          </Link>
+                        </Button>
                       </div>
-                      <Button asChild disabled={r.seatsAvailable === 0}>
-                        <Link
-                          href={{
-                            pathname: `/trips/${r.tripId}`,
-                            query: {
-                              boardingStopId: r.boardingStopId,
-                              alightingStopId: r.alightingStopId,
-                              fare: String(r.fareMinor),
-                              passengers: String(passengers),
-                            },
-                          }}
-                        >
-                          Select seats
-                          <span className="sr-only"> on the {r.operatorName} departure</span>
-                        </Link>
-                      </Button>
                     </CardContent>
                   </Card>
                 </li>

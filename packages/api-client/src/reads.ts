@@ -22,12 +22,14 @@ import {
   type BusDoc,
   type CashierShiftDoc,
   type CityDoc,
+  type LedgerEntryDoc,
   type OperatorDoc,
   type OperatorEmployeeDoc,
   type OperatorStatus,
   type RouteDoc,
   type SeatLayoutDoc,
   type StationDoc,
+  type TicketDoc,
   type TripDoc,
   type TripLocationDoc,
   type TripSeatDoc,
@@ -443,8 +445,43 @@ export function useBooking(id: string | null | undefined): Q<BookingDoc | null> 
   });
 }
 
-// ---------------------------------------------------------------- audit logs (platform)
+/**
+ * Tickets for one booking, read by the booking owner (rules: `isOwner('customerUid')`).
+ * Used by the digital ticket screen to render each seat's signed QR token.
+ */
+export function useTicketsForBooking(bookingId: string | null | undefined): Q<TicketDoc[]> {
+  return useQuery<TicketDoc[], ApiError>({
+    queryKey: [...queryKeys.bookings, 'tickets', bookingId],
+    enabled: !!bookingId,
+    staleTime: 10_000,
+    queryFn: () =>
+      readList<TicketDoc>(Collections.TICKETS, [where('bookingId', '==', bookingId as string)]),
+  });
+}
 
+/**
+ * Ledger entries in a business-date range (platform reporting). Read-only; rules allow platform
+ * roles to list. Capped so a dashboard never pulls an unbounded collection.
+ */
+export function useLedgerEntries(
+  fromDate: string,
+  toDate: string,
+  enabled = true,
+): Q<LedgerEntryDoc[]> {
+  return useQuery<LedgerEntryDoc[], ApiError>({
+    queryKey: [...queryKeys.counts, 'ledger', fromDate, toDate],
+    enabled,
+    staleTime: 60_000,
+    queryFn: () =>
+      readList<LedgerEntryDoc>(
+        Collections.LEDGER_ENTRIES,
+        [where('businessDate', '>=', fromDate), where('businessDate', '<=', toDate)],
+        2000,
+      ),
+  });
+}
+
+// ---------------------------------------------------------------- audit logs (platform)
 export type AuditFilterField =
   'operatorId' | 'actorUid' | 'action' | 'resourceType' | 'crossTenant';
 

@@ -70,6 +70,28 @@ const INVALIDATES: Readonly<Record<WebCallableName, readonly (readonly string[])
   'trips-advanceTripStatus': [queryKeys.trips, queryKeys.fleet],
   'trips-completeTrip': [queryKeys.trips, queryKeys.fleet],
   'trips-reportDelay': [queryKeys.trips],
+  // ---- week 5
+  'parcels-registerParcel': [],
+  'parcels-scanParcel': [],
+  'parcels-assignToTrip': [],
+  'parcels-getTripParcelManifest': [],
+  'parcels-trackParcel': [],
+  'parcels-collectParcel': [],
+  'parcels-resendCollectionOtp': [],
+  'parcels-cancelParcel': [],
+  // ---- week 6
+  'reporting-getOperatorDashboard': [],
+  'reporting-getSalesReport': [],
+  'reporting-exportReport': [],
+  'reporting-getPlatformDashboard': [],
+  'reporting-listTransactions': [],
+  'reporting-generateSettlement': [],
+  'reporting-confirmSettlement': [],
+  'payments-setCommissionRule': [],
+  'audit-queryAuditLogs': [],
+  'audit-createSupportCase': [],
+  'notifications-registerPushToken': [],
+  'notifications-retryNotification': [],
 };
 
 /**

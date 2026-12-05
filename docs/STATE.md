@@ -202,6 +202,24 @@ Customer web now has `/track/[tripId]`: `useTripLocation` subscribes to `tripLoc
 the page shows position, speed, distance remaining and the ETA with an "estimate only" disclaimer. A
 confirmed booking's receipt links to it.
 
+## UI concept screens (built and partly verified in a browser)
+
+All eight panels of `docs/design/ui-concept-v1.png` are implemented: customer home, search results,
+seat selection, digital ticket with QR, live tracking, parcel tracking, operator dashboard and
+platform admin dashboard. Shared pieces added to `packages/ui`: `charts.tsx` (hand-rolled SVG
+line/bar/donut with `aria-label` and a visually hidden value table), `qr-code.tsx` (`qrcode.react`),
+`bottom-nav.tsx`, `BusArt`, `CustomerShell`.
+
+Verified by screenshot in Edge against the emulators: home, `/search` and `/parcels/track`. Two
+defects were found and fixed in `apps/customer-web/src/app/search/page.tsx`: the heading fell back
+to the raw URL slug ("lusaka to ndola") when the cities callable had not resolved, now title-cased
+via a `label()` helper; and the empty state only rendered on `isSuccess`, so a failed search left a
+blank page — it now renders whenever the search is not pending and there are no results.
+
+Not yet rendered with data: seat selection, ticket QR, tracking map, operator dashboard and platform
+dashboard. They typecheck, build and return 200, but the seed tool still has TODO stubs for
+`trips`, `bookings`, `payments`, `parcels` and `gps`, so there is no trip or booking data to display.
+
 ## Open product decisions
 
 See `docs/CHECKLIST.md` §13 — data residency, booking fee, cancellation policy, multi-role staff,

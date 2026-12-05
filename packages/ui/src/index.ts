@@ -22,3 +22,6 @@ export * from './components/logo';
 export * from './components/page-header';
 export * from './components/app-shell';
 export * from './components/auth-panels';
+export * from './components/charts';
+export * from './components/qr-code';
+export * from './components/bottom-nav';
