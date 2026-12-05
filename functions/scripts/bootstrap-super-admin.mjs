@@ -1,7 +1,7 @@
 // Creates the FIRST PLATFORM_SUPER_ADMIN with the Admin SDK (docs/adr/0005).
 // Not an endpoint: run by a project owner with Application Default Credentials.
 //
-//   node scripts/bootstrap-super-admin.mjs --project bus-it-dev --email you@example.com --name "Your Name"
+//   node scripts/bootstrap-super-admin.mjs --project busit-zm-dev --email you@example.com --name "Your Name"
 //
 // Refuses to run if an ACTIVE super admin already exists (use auth-createPlatformUser instead).
 // Against the emulators set FIRESTORE_EMULATOR_HOST and FIREBASE_AUTH_EMULATOR_HOST.

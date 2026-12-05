@@ -14,7 +14,7 @@ There is deliberately no endpoint for this (docs/adr/0005). A project owner runs
 # Application Default Credentials with Firestore + Auth admin rights on the project
 gcloud auth application-default login
 cd functions
-npm run bootstrap:super-admin -- --project bus-it-dev --email you@example.com --name "Your Name"
+npm run bootstrap:super-admin -- --project busit-zm-dev --email you@example.com --name "Your Name"
 ```
 
 It creates (or reuses a role-less) Auth user, writes `users/{uid}` (role `PLATFORM_SUPER_ADMIN`, `claimsVersion` 1), an `auditLogs` entry (`auth.bootstrapSuperAdmin`, actor `system:bootstrap`), sets claims `{role, cv}`, revokes tokens and prints a single-use password-setup link (a secret: do not paste it into chat or tickets). It refuses to run when an ACTIVE super admin already exists; further platform users are created with the `auth-createPlatformUser` callable. The role requires a TOTP second factor, enrolled at first sign-in. Against the emulators set `FIRESTORE_EMULATOR_HOST` and `FIREBASE_AUTH_EMULATOR_HOST` first.

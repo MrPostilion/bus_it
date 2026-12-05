@@ -22,7 +22,7 @@ functions/src/lib     firebase.ts, config.ts, with-auth.ts (callable()), auth-co
 functions/src/modules/<module>/{handlers,service,repository,index}.ts   (16 modules)
 apps/*                web apps (npm workspaces) + crew-mobile (Flutter, not a workspace)
 docs/                 ARCHITECTURE, REQUIREMENTS, DATABASE_SCHEMA, API_SPECIFICATION, adr/, brand/
-firebase.json, .firebaserc (bus-it-dev), firestore.rules, storage.rules, firestore.indexes.json
+firebase.json, .firebaserc (dev: busit-zm-dev, prod: busit-zm-prod), firestore.rules, storage.rules, firestore.indexes.json
 ```
 
 ## Commands (run from repo root)

@@ -1,15 +1,24 @@
 {
   "projects": {
-    "default": "bus-it-dev",
-    "dev": "bus-it-dev"
+    "default": "busit-zm-dev",
+    "dev": "busit-zm-dev",
+    "prod": "busit-zm-prod"
   },
   "targets": {
-    "bus-it-dev": {
+    "busit-zm-dev": {
       "hosting": {
-        "customer-web": ["bus-it-dev-customer"],
-        "operator-web": ["bus-it-dev-operator"],
-        "agent-web": ["bus-it-dev-agent"],
-        "platform-admin": ["bus-it-dev-admin"]
+        "customer-web": [
+          "bus-it-dev-customer"
+        ],
+        "operator-web": [
+          "bus-it-dev-operator"
+        ],
+        "agent-web": [
+          "bus-it-dev-agent"
+        ],
+        "platform-admin": [
+          "bus-it-dev-admin"
+        ]
       }
     }
   }
