@@ -103,6 +103,37 @@ export const RefundStatus = {
 export type RefundStatus = (typeof RefundStatus)[keyof typeof RefundStatus];
 export const REFUND_STATUS_VALUES = values(RefundStatus);
 
+/**
+ * Why a verified provider result could not simply confirm what it paid for (docs/adr/0020).
+ * The money is always recorded (GROSS_RECEIPT) when its amount and currency are known; the
+ * exception is then resolved by a refund or a rebook, never dropped.
+ */
+export const PaymentExceptionReason = {
+  /** Seats were resold before the money arrived. */
+  SEATS_LOST: 'SEATS_LOST',
+  /** Booking or parcel was cancelled, refunded or expired with no seats to confirm. */
+  NOT_PAYABLE: 'NOT_PAYABLE',
+  /** The booking was already confirmed (or in exception) by another payment. */
+  DUPLICATE_PAYMENT: 'DUPLICATE_PAYMENT',
+  /** Provider reported a different amount than the payment expected. */
+  AMOUNT_MISMATCH: 'AMOUNT_MISMATCH',
+  /** Provider reported success without an amount, so the receipt cannot be verified. */
+  AMOUNT_UNVERIFIED: 'AMOUNT_UNVERIFIED',
+  /** Provider reported a currency other than ZMW. */
+  CURRENCY_MISMATCH: 'CURRENCY_MISMATCH',
+} as const;
+export type PaymentExceptionReason =
+  (typeof PaymentExceptionReason)[keyof typeof PaymentExceptionReason];
+export const PAYMENT_EXCEPTION_REASON_VALUES = values(PaymentExceptionReason);
+
+export const PaymentExceptionStatus = {
+  OPEN: 'OPEN',
+  RESOLVED: 'RESOLVED',
+} as const;
+export type PaymentExceptionStatus =
+  (typeof PaymentExceptionStatus)[keyof typeof PaymentExceptionStatus];
+export const PAYMENT_EXCEPTION_STATUS_VALUES = values(PaymentExceptionStatus);
+
 export const TicketStatus = {
   ISSUED: 'ISSUED',
   BOARDED: 'BOARDED',

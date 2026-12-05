@@ -502,6 +502,16 @@ export const CALLABLES = {
     idempotency: 'NATURAL',
     audited: true,
   },
+  'payments-payCashRefund': {
+    module: 'payments',
+    week: 3,
+    access: [P.PAYMENT_CASH_ACCEPT],
+    input: w3.payCashRefundInput,
+    output: idResult,
+    idempotency: 'KEY',
+    audited: true,
+  },
+  /** Service enforces: MOCK payments only, payer/booking customer or platform staff only. */
   'payments-mockCompletePayment': {
     module: 'payments',
     week: 3,

@@ -34,7 +34,7 @@ import {
 import { generateKeyPair, setQrKeyPairForTests } from '../src/lib/qr.js';
 import { instant } from '../src/lib/store.js';
 import { actor, codeOf, makeEnv, type TestEnv } from './helpers/memory.js';
-import { seedOperator, seedStation } from './helpers/fixtures.js';
+import { seedOpenShift, seedOperator, seedStation } from './helpers/fixtures.js';
 import { seedTrip } from './helpers/week2.js';
 
 let env: TestEnv;
@@ -69,6 +69,7 @@ beforeEach(() => {
   seedStation(env.store, 'st-lsk', 'lusaka', 'op1');
   seedStation(env.store, 'st-ndl', 'ndola', 'op1');
   seedStation(env.store, 'st-other', 'kitwe', 'op2');
+  seedOpenShift(env.store, 'shift-clerk1', 'clerk1', 'op1');
 });
 
 describe('parcels-registerParcel', () => {
@@ -482,6 +483,8 @@ describe('parcel mobile-money payment', () => {
       providerTransactionId: 'prov-1',
       failureReason: null,
       via: 'WEBHOOK',
+      amountMinor: 8_000,
+      currency: 'ZMW',
     });
 
     const parcel = env.store.peek<ParcelDoc>(Collections.PARCELS, out.parcelId);

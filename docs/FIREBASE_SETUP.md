@@ -24,18 +24,18 @@ in Git Bash. The CLI is not installed globally.
 
 ## Done
 
-| Step                                           | Dev              | Prod              | How                                                                                                |
-| ---------------------------------------------- | ---------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
-| Project created, Firebase added                | ✅               | ✅                | `firebase projects:create`                                                                         |
-| Blaze plan + billing account                   | ✅               | ✅                | console (product owner)                                                                            |
-| Firestore API enabled                          | ✅               | ✅                | enabled by the first `firestore:rules` deploy                                                      |
-| Firestore database, `africa-south1`, PITR on   | ✅               | ✅                | `firestore:databases:create "(default)" --location africa-south1 --point-in-time-recovery ENABLED` |
-| `firestore.rules` deployed                     | ✅               | ✅                | `deploy --only firestore:rules`                                                                    |
-| `firestore.indexes.json` deployed (91 indexes) | ✅               | ✅                | `deploy --only firestore:indexes` — indexes build asynchronously                                   |
-| Secret `QR_SIGNING_KEY` (Ed25519, PKCS#8 PEM)  | ✅               | ✅                | generated in memory, piped to `functions:secrets:set --data-file -`; never written to disk         |
-| Secret `QR_KEY_ID`                             | ✅ `dev-2026-12` | ✅ `prod-2026-12` | `functions:secrets:set`                                                                            |
-| Storage bucket created                         | ✅               | ✅                | console (product owner, 2026-12-05)                                                                |
-| Auth: Identity Platform, Phone, Email, TOTP    | ✅               | ✅                | console (product owner, 2026-12-05; not verifiable from the CLI)                                   |
+| Step                                             | Dev              | Prod              | How                                                                                                |
+| ------------------------------------------------ | ---------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| Project created, Firebase added                  | ✅               | ✅                | `firebase projects:create`                                                                         |
+| Blaze plan + billing account                     | ✅               | ✅                | console (product owner)                                                                            |
+| Firestore API enabled                            | ✅               | ✅                | enabled by the first `firestore:rules` deploy                                                      |
+| Firestore database, `africa-south1`, PITR on     | ✅               | ✅                | `firestore:databases:create "(default)" --location africa-south1 --point-in-time-recovery ENABLED` |
+| `firestore.rules` deployed                       | ✅               | ✅                | `deploy --only firestore:rules`                                                                    |
+| `firestore.indexes.json` deployed (91 indexes)   | ✅               | ✅                | `deploy --only firestore:indexes` — indexes build asynchronously                                   |
+| Secret `QR_SIGNING_KEY` (Ed25519, PKCS#8 PEM)    | ✅               | ✅                | generated in memory, piped to `functions:secrets:set --data-file -`; never written to disk         |
+| Secret `QR_KEY_ID`                               | ✅ `dev-2026-12` | ✅ `prod-2026-12` | `functions:secrets:set`                                                                            |
+| Storage bucket created, `storage.rules` deployed | ✅               | ✅                | console (product owner) + `deploy --only storage`, 2026-12-05                                      |
+| Auth: Identity Platform, Phone, Email, TOTP      | ✅               | ✅                | console (product owner, 2026-12-05; not verifiable from the CLI)                                   |
 
 Dev and prod have **different** QR keys, so a dev ticket never validates in prod. Both stored keys were
 checked to parse as Ed25519 without printing them.
@@ -54,15 +54,17 @@ checked to parse as Ed25519 without printing them.
 
 ### Lead / DevOps, after the payment fixes land
 
-5. Deploy `storage.rules` once the buckets exist.
+5. _(`storage.rules` deployed to dev and prod 2026-12-05.)_
 6. **Firestore TTL policies** (console → Firestore → TTL, or `gcloud firestore fields ttls update`;
    gcloud is not installed): `seatHolds.ttlAt`, `idempotencyKeys.expiresAt`, `outboxEvents.expiresAt`,
    `history.expiresAt` (collection group), `parcelOtps.ttlAt`, `rateLimits.expiresAt`,
    `notifications.expiresAt`, `pushTokens.ttlAt`. Never on financial, audit, booking, ticket, parcel or
    `uniqueKeys` collections. See `docs/DATA_OPERATIONS.md`.
 7. **Scheduled Firestore exports** to a Cloud Storage bucket (backup beyond the 7-day PITR window).
-8. **Webhook secret(s)** for the payment provider — set with `functions:secrets:set` once the
-   Payment Engineer's fixes define them. The mock secret belongs in dev only.
+8. _(`MOCK_WEBHOOK_SECRET` set on dev and prod 2026-12-05: 32 random bytes each, never printed.
+   The webhook function binds it, so a deploy fails without it. In prod the mock provider is refused
+   by the production guard; the secret exists only so the binding resolves.)_ A real provider's
+   webhook secret is added the same way when one is chosen.
 9. **Deploy functions to dev** (`deploy --only functions --project dev`) only after the Critical/High
    payment fixes pass review. Then bootstrap the first super admin:
    `npm run bootstrap:super-admin -- --project busit-zm-dev --email … --name …`.

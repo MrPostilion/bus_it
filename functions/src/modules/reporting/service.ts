@@ -42,6 +42,8 @@ import type {
 import { assertCanAccessTenant, requireTenant, resolveTenant } from '../../lib/auth-context.js';
 import { AppError } from '../../lib/errors.js';
 import { audit, notFound, nowOf, type Deps, type ServiceCtx } from '../../lib/service-kit.js';
+import type { Tx } from '../../lib/store.js';
+import { SETTLEMENT_REJECT_OPEN_PERIODS, SETTLEMENT_REJECT_OVERLAPS } from '../payments/policy.js';
 
 export type OperatorDashboardInput = z.infer<typeof operatorDashboardInput>;
 export type SalesReportInput = z.infer<typeof salesReportInput>;
@@ -90,6 +92,8 @@ export function sumLedger(entries: readonly LedgerEntryDoc[]): LedgerTotals {
         t.grossMinor += signed;
         break;
       case LedgerEntryType.PLATFORM_COMMISSION:
+      case LedgerEntryType.COMMISSION_REVERSAL:
+        // Commission is a debit; its reversal (on refunds) is a credit that reduces it.
         t.commissionMinor += signed;
         break;
       case LedgerEntryType.BOOKING_FEE:
@@ -109,6 +113,24 @@ export function sumLedger(entries: readonly LedgerEntryDoc[]): LedgerTotals {
     }
   }
   return t;
+}
+
+/**
+ * Operator payable for a set of ledger entries (H7, docs/adr/0020). Uses the signed totals of
+ * `sumLedger` (credits +, debits -):
+ *
+ *   netPayable = gross - bookingFees + commission + refunds + providerFees
+ *
+ * i.e. money received, minus the platform's booking fees, minus platform commission, minus
+ * refunds paid out, minus provider fees, with every reversal already netted into its type. It
+ * does not depend on OPERATOR_NET rows, so an operator without a commission rule is still paid
+ * and refunds always reduce the payable. The result can be negative (refunds in a period with
+ * little revenue); it is then carried as a negative statement, never clamped.
+ */
+export function netPayableOf(t: LedgerTotals): number {
+  return (
+    t.grossMinor - t.bookingFeesMinor + t.commissionMinor + t.refundsMinor + t.providerFeesMinor
+  );
 }
 
 const pct = (part: number, whole: number): number =>
@@ -418,6 +440,16 @@ export async function generateSettlement(
   if (input.periodStart > input.periodEnd) {
     throw new AppError(AppErrorCode.VALIDATION_FAILED, 'periodStart must not be after periodEnd');
   }
+  const today = lusakaDateKey(deps.clock.now());
+  // H7: no open periods; sales would keep landing in a statement that is being paid.
+  if (SETTLEMENT_REJECT_OPEN_PERIODS && input.periodEnd >= today) {
+    throw new AppError(
+      AppErrorCode.VALIDATION_FAILED,
+      'A settlement period must end before today (Africa/Lusaka)',
+      undefined,
+      { periodEnd: [`Must be before ${today}`] },
+    );
+  }
 
   const id = settlementId(input.operatorId, input.periodStart, input.periodEnd);
   const now = nowOf(deps);
@@ -427,13 +459,28 @@ export async function generateSettlement(
     if (existing && existing.status === SettlementStatus.CONFIRMED) {
       return { id, netPayableMinor: existing.netPayableMinor };
     }
-
-    const ledger = (
-      await tx.query<LedgerEntryDoc>(Collections.LEDGER_ENTRIES, [
+    // H7: periods of one operator never overlap, so no ledger day is paid twice.
+    if (SETTLEMENT_REJECT_OVERLAPS) {
+      const others = await tx.query<SettlementStatementDoc>(Collections.SETTLEMENT_STATEMENTS, [
         { field: 'operatorId', op: '==', value: input.operatorId },
-      ])
-    ).filter((e) => inRange(e.businessDate, input.periodStart, input.periodEnd));
-    const totals = sumLedger(ledger);
+      ]);
+      const clash = others.find(
+        (o) =>
+          o.id !== id &&
+          (o.status === SettlementStatus.ISSUED || o.status === SettlementStatus.CONFIRMED) &&
+          o.periodStart <= input.periodEnd &&
+          input.periodStart <= o.periodEnd,
+      );
+      if (clash) {
+        throw new AppError(
+          AppErrorCode.VALIDATION_FAILED,
+          'The period overlaps another settlement statement',
+          { statementId: clash.id, periodStart: clash.periodStart, periodEnd: clash.periodEnd },
+        );
+      }
+    }
+
+    const totals = await periodTotals(tx, input.operatorId, input.periodStart, input.periodEnd);
 
     const doc: SettlementStatementDoc = {
       id,
@@ -445,7 +492,7 @@ export async function generateSettlement(
       bookingFeesMinor: totals.bookingFeesMinor,
       providerFeesMinor: totals.providerFeesMinor,
       refundsMinor: totals.refundsMinor,
-      netPayableMinor: totals.netMinor,
+      netPayableMinor: netPayableOf(totals),
       currency: 'ZMW',
       entryCount: totals.entryCount,
       status: SettlementStatus.ISSUED,
@@ -472,12 +519,31 @@ export async function generateSettlement(
       resourceType: 'settlementStatement',
       resourceId: id,
       operatorId: input.operatorId,
+      crossTenant: ctx.actor.isPlatform,
       reason: `${input.periodStart}..${input.periodEnd}`,
       after: { netPayableMinor: doc.netPayableMinor, entryCount: doc.entryCount },
     });
 
     return { id, netPayableMinor: doc.netPayableMinor };
   });
+}
+
+/** Ledger totals of one operator for an inclusive businessDate range. */
+async function periodTotals(
+  tx: Pick<Tx, 'query'>,
+  operatorId: string,
+  from: string,
+  to: string,
+): Promise<LedgerTotals> {
+  const ledger = (
+    await tx.query<LedgerEntryDoc>(Collections.LEDGER_ENTRIES, [
+      { field: 'operatorId', op: '==', value: operatorId },
+      // Index: ledgerEntries (operatorId ASC, businessDate ASC).
+      { field: 'businessDate', op: '>=', value: from },
+      { field: 'businessDate', op: '<=', value: to },
+    ])
+  ).filter((e) => inRange(e.businessDate, from, to));
+  return sumLedger(ledger);
 }
 
 export async function confirmSettlement(
@@ -497,6 +563,22 @@ export async function confirmSettlement(
 
     if (statement.status === SettlementStatus.CONFIRMED) {
       return { id: statement.id, netPayableMinor: statement.netPayableMinor };
+    }
+    // H7: confirm only what the ledger still says; a stale statement must be regenerated.
+    const totals = await periodTotals(
+      tx,
+      statement.operatorId,
+      statement.periodStart,
+      statement.periodEnd,
+    );
+    if (
+      netPayableOf(totals) !== statement.netPayableMinor ||
+      totals.entryCount !== statement.entryCount
+    ) {
+      throw new AppError(
+        AppErrorCode.INVALID_STATE_TRANSITION,
+        'The ledger changed since this statement was issued; generate it again',
+      );
     }
 
     tx.update(Collections.SETTLEMENT_STATEMENTS, statement.id, {

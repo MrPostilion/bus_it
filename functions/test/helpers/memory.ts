@@ -1,7 +1,9 @@
 /**
  * In-memory fakes for service unit tests (no Firebase, no emulator).
  *  - MemoryStore: Firestore-like Store with buffered transaction writes, the
- *    "all reads before writes" rule, create() clash errors, rollback on throw, idempotency.
+ *    "all reads before writes" rule, create() clash errors, rollback on throw, idempotency,
+ *    and optimistic concurrency: a transaction whose read documents changed before it commits
+ *    is retried (like Firestore), so `Promise.all` races are meaningful in unit tests.
  *  - FakeAuthAdmin: records claims / disabled / revocations.
  */
 import {
@@ -25,6 +27,7 @@ import {
   instant,
   type Filter,
   type IdempotencyParams,
+  type OrderBy,
   type Store,
   type Tx,
 } from '../../src/lib/store.js';
@@ -80,7 +83,11 @@ type Write =
 
 export class MemoryStore implements Store {
   readonly cols = new Map<string, Map<string, Row>>();
+  /** Per-document write counter for optimistic concurrency. */
+  private versions = new Map<string, number>();
   private idem = new Map<string, { sha: string; response: unknown }>();
+  /** Transactions retried because a read document changed (test observability). */
+  retries = 0;
   private auditSeq = 0;
   constructor(private readonly nowFn: () => Date) {}
 
@@ -92,6 +99,8 @@ export class MemoryStore implements Store {
   /** Test helper: seed or read documents directly. */
   seed(col: string, id: string, data: object): void {
     this.col(col).set(id, clone(data as Row));
+    const key = `${col}/${id}`;
+    this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
   }
   peek<T = Row>(col: string, id: string): T | null {
     const r = this.col(col).get(id);
@@ -110,9 +119,26 @@ export class MemoryStore implements Store {
   async get<T>(col: string, id: string): Promise<T | null> {
     return this.peek<T>(col, id);
   }
-  async query<T>(col: string, filters: readonly Filter[], limit?: number): Promise<T[]> {
+  async query<T>(
+    col: string,
+    filters: readonly Filter[],
+    limit?: number,
+    orderBy?: OrderBy,
+  ): Promise<T[]> {
     const rows = [...this.col(col).values()].filter((r) => filters.every((f) => matches(r, f)));
+    if (orderBy) {
+      const dir = orderBy.direction === 'desc' ? -1 : 1;
+      rows.sort((a, b) => {
+        const x = cmpValue(getField(a, orderBy.field)) as number | string;
+        const y = cmpValue(getField(b, orderBy.field)) as number | string;
+        return x < y ? -dir : x > y ? dir : 0;
+      });
+    }
     return rows.slice(0, limit ?? rows.length).map((r) => clone(r) as T);
+  }
+
+  private versionOf(col: string, id: string): number {
+    return this.versions.get(`${col}/${id}`) ?? 0;
   }
 
   async findCompleted<T>(p: IdempotencyParams): Promise<T | null> {
@@ -131,72 +157,95 @@ export class MemoryStore implements Store {
     const idem = opts?.idempotency;
     const idemKey = idem ? idempotencyDocId(idem.uid, idem.scope, idem.key) : null;
     const sha = idem ? sha256(canonicalJson(idem.request)) : null;
-    if (idemKey) {
-      const rec = this.idem.get(idemKey);
-      if (rec) {
-        if (rec.sha !== sha) {
-          throw new AppError(AppErrorCode.IDEMPOTENCY_KEY_REUSED, 'Idempotency key reused');
+    for (let attempt = 0; ; attempt += 1) {
+      if (idemKey) {
+        const rec = this.idem.get(idemKey);
+        if (rec) {
+          if (rec.sha !== sha) {
+            throw new AppError(AppErrorCode.IDEMPOTENCY_KEY_REUSED, 'Idempotency key reused');
+          }
+          return JSON.parse(JSON.stringify(rec.response)) as T;
         }
-        return JSON.parse(JSON.stringify(rec.response)) as T;
       }
-    }
-    const writes: Write[] = [];
-    const tx: Tx = {
-      get: async <U>(col: string, id: string) => {
-        if (writes.length) throw new Error('Firestore rule violated: read after write');
-        return this.get<U>(col, id);
-      },
-      query: async <U>(col: string, f: readonly Filter[], limit?: number) => {
-        if (writes.length) throw new Error('Firestore rule violated: read after write');
-        return this.query<U>(col, f, limit);
-      },
-      create: (col, id, data) => void writes.push({ kind: 'create', col, id, data: clone(data) }),
-      set: (col, id, data) => void writes.push({ kind: 'set', col, id, data: clone(data) }),
-      update: (col, id, data) => void writes.push({ kind: 'update', col, id, data: clone(data) }),
-      delete: (col, id) => void writes.push({ kind: 'delete', col, id }),
-      audit: (actor, input, meta) => {
-        const entry = buildAuditEntry(actor, input, {
-          correlationId: meta.correlationId,
-          appCheckVerified: meta.appCheckVerified,
-          at: instant(this.nowFn()),
-          id: `audit-${++this.auditSeq}`,
-        });
-        writes.push({
-          kind: 'create',
-          col: Collections.AUDIT_LOGS,
-          id: entry.id,
-          data: clone(entry as unknown as Row),
-        });
-      },
-    };
-    const result = await work(tx);
-    // Commit atomically: validate first so a failure applies nothing.
-    const staged = new Map<string, Map<string, Row | null>>();
-    const view = (col: string, id: string): Row | null | undefined =>
-      staged.get(col)?.has(id) ? staged.get(col)?.get(id) : (this.col(col).get(id) ?? null);
-    for (const w of writes) {
-      const cur = view(w.col, w.id);
-      if (w.kind === 'create' && cur) throw new Error(`ALREADY_EXISTS ${w.col}/${w.id}`);
-      if (w.kind === 'update' && !cur) throw new Error(`NOT_FOUND ${w.col}/${w.id}`);
-      const bucket = staged.get(w.col) ?? new Map<string, Row | null>();
-      staged.set(w.col, bucket);
-      if (w.kind === 'delete') bucket.set(w.id, null);
-      else if (w.kind === 'update') bucket.set(w.id, { ...(cur as Row), ...w.data });
-      else bucket.set(w.id, w.data);
-    }
-    for (const [col, bucket] of staged) {
-      for (const [id, row] of bucket) {
-        if (row === null) this.col(col).delete(id);
-        else this.col(col).set(id, row);
+      const writes: Write[] = [];
+      const readSet = new Map<string, number>();
+      const noteRead = (col: string, id: string): void => {
+        const key = `${col}/${id}`;
+        if (!readSet.has(key)) readSet.set(key, this.versionOf(col, id));
+      };
+      const tx: Tx = {
+        get: async <U>(col: string, id: string) => {
+          if (writes.length) throw new Error('Firestore rule violated: read after write');
+          noteRead(col, id);
+          return this.get<U>(col, id);
+        },
+        query: async <U>(col: string, f: readonly Filter[], limit?: number, orderBy?: OrderBy) => {
+          if (writes.length) throw new Error('Firestore rule violated: read after write');
+          const rows = await this.query<U>(col, f, limit, orderBy);
+          // Record every matching doc (rows are clones, so re-filter by id).
+          for (const [id, row] of this.col(col)) {
+            if (f.every((x) => matches(row, x))) noteRead(col, id);
+          }
+          return rows;
+        },
+        create: (col, id, data) => void writes.push({ kind: 'create', col, id, data: clone(data) }),
+        set: (col, id, data) => void writes.push({ kind: 'set', col, id, data: clone(data) }),
+        update: (col, id, data) => void writes.push({ kind: 'update', col, id, data: clone(data) }),
+        delete: (col, id) => void writes.push({ kind: 'delete', col, id }),
+        audit: (actor, input, meta) => {
+          const entry = buildAuditEntry(actor, input, {
+            correlationId: meta.correlationId,
+            appCheckVerified: meta.appCheckVerified,
+            at: instant(this.nowFn()),
+            id: `audit-${++this.auditSeq}`,
+          });
+          writes.push({
+            kind: 'create',
+            col: Collections.AUDIT_LOGS,
+            id: entry.id,
+            data: clone(entry as unknown as Row),
+          });
+        },
+      };
+      const result = await work(tx);
+      // Optimistic concurrency: if anything we read changed since, retry like Firestore does.
+      // Validation and commit below are synchronous, so no other transaction interleaves.
+      const stale = [...readSet].some(([key, v]) => (this.versions.get(key) ?? 0) !== v);
+      if (stale) {
+        if (attempt >= 5) throw new Error('ABORTED: too much contention');
+        this.retries += 1;
+        continue;
       }
+      // Commit atomically: validate first so a failure applies nothing.
+      const staged = new Map<string, Map<string, Row | null>>();
+      const view = (col: string, id: string): Row | null | undefined =>
+        staged.get(col)?.has(id) ? staged.get(col)?.get(id) : (this.col(col).get(id) ?? null);
+      for (const w of writes) {
+        const cur = view(w.col, w.id);
+        if (w.kind === 'create' && cur) throw new Error(`ALREADY_EXISTS ${w.col}/${w.id}`);
+        if (w.kind === 'update' && !cur) throw new Error(`NOT_FOUND ${w.col}/${w.id}`);
+        const bucket = staged.get(w.col) ?? new Map<string, Row | null>();
+        staged.set(w.col, bucket);
+        if (w.kind === 'delete') bucket.set(w.id, null);
+        else if (w.kind === 'update') bucket.set(w.id, { ...(cur as Row), ...w.data });
+        else bucket.set(w.id, w.data);
+      }
+      for (const [col, bucket] of staged) {
+        for (const [id, row] of bucket) {
+          const key = `${col}/${id}`;
+          this.versions.set(key, (this.versions.get(key) ?? 0) + 1);
+          if (row === null) this.col(col).delete(id);
+          else this.col(col).set(id, row);
+        }
+      }
+      if (idemKey && sha) {
+        this.idem.set(idemKey, {
+          sha,
+          response: JSON.parse(JSON.stringify(result ?? null)) as unknown,
+        });
+      }
+      return result;
     }
-    if (idemKey && sha) {
-      this.idem.set(idemKey, {
-        sha,
-        response: JSON.parse(JSON.stringify(result ?? null)) as unknown,
-      });
-    }
-    return result;
   }
 }
 

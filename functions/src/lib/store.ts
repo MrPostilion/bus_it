@@ -44,6 +44,12 @@ export interface Filter {
   value: unknown;
 }
 
+/** Optional single-field ordering for `query` (needs a composite index with the filters). */
+export interface OrderBy {
+  field: string;
+  direction?: 'asc' | 'desc';
+}
+
 export interface AuditMeta {
   correlationId: string;
   appCheckVerified: boolean;
@@ -52,7 +58,12 @@ export interface AuditMeta {
 
 export interface Reader {
   get<T>(collection: string, id: string): Promise<T | null>;
-  query<T>(collection: string, filters: readonly Filter[], limit?: number): Promise<T[]>;
+  query<T>(
+    collection: string,
+    filters: readonly Filter[],
+    limit?: number,
+    orderBy?: OrderBy,
+  ): Promise<T[]>;
 }
 
 export interface Tx extends Reader {
@@ -104,9 +115,15 @@ export function toFirestoreValue(v: unknown): unknown {
 }
 const toData = (d: DocData): DocData => toFirestoreValue(d) as DocData;
 
-function buildQuery(collection: string, filters: readonly Filter[], limit?: number) {
+function buildQuery(
+  collection: string,
+  filters: readonly Filter[],
+  limit?: number,
+  orderBy?: OrderBy,
+) {
   let q: FirebaseFirestore.Query = db().collection(collection);
   for (const f of filters) q = q.where(f.field, f.op, toFirestoreValue(f.value));
+  if (orderBy) q = q.orderBy(orderBy.field, orderBy.direction ?? 'asc');
   if (limit) q = q.limit(limit);
   return q;
 }
@@ -117,8 +134,13 @@ class FirestoreTx implements Tx {
     const snap = await this.raw.get(db().collection(collection).doc(id));
     return snap.exists ? (snap.data() as T) : null;
   }
-  async query<T>(collection: string, filters: readonly Filter[], limit?: number): Promise<T[]> {
-    const snap = await this.raw.get(buildQuery(collection, filters, limit));
+  async query<T>(
+    collection: string,
+    filters: readonly Filter[],
+    limit?: number,
+    orderBy?: OrderBy,
+  ): Promise<T[]> {
+    const snap = await this.raw.get(buildQuery(collection, filters, limit, orderBy));
     return snap.docs.map((d) => d.data() as T);
   }
   create(collection: string, id: string, data: DocData): void {
@@ -144,8 +166,13 @@ export function firestoreStore(): Store {
       const snap = await db().collection(collection).doc(id).get();
       return snap.exists ? (snap.data() as T) : null;
     },
-    async query<T>(collection: string, filters: readonly Filter[], limit?: number): Promise<T[]> {
-      const snap = await buildQuery(collection, filters, limit).get();
+    async query<T>(
+      collection: string,
+      filters: readonly Filter[],
+      limit?: number,
+      orderBy?: OrderBy,
+    ): Promise<T[]> {
+      const snap = await buildQuery(collection, filters, limit, orderBy).get();
       return snap.docs.map((d) => d.data() as T);
     },
     findCompleted<T>(params: IdempotencyParams): Promise<T | null> {

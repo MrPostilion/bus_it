@@ -4,6 +4,7 @@ import {
   assertTransition,
   canParcelTransition,
   canPaymentTransition,
+  canRefundTransition,
   canTicketTransition,
   canTripTransition,
   InvalidTransitionError,
@@ -85,8 +86,17 @@ describe('other state machines', () => {
   it('payment', () => {
     expect(canPaymentTransition('PENDING', 'SUCCESSFUL')).toBe(true);
     expect(canPaymentTransition('EXPIRED', 'SUCCESSFUL')).toBe(true);
-    expect(canPaymentTransition('FAILED', 'SUCCESSFUL')).toBe(false);
+    // A verified late success after FAILED is recorded, not dropped (docs/adr/0020).
+    expect(canPaymentTransition('FAILED', 'SUCCESSFUL')).toBe(true);
+    expect(canPaymentTransition('FAILED', 'PENDING')).toBe(false);
     expect(canPaymentTransition('REFUNDED', 'SUCCESSFUL')).toBe(false);
+  });
+  it('refund', () => {
+    expect(canRefundTransition('REQUESTED', 'APPROVED')).toBe(true);
+    expect(canRefundTransition('APPROVED', 'COMPLETED')).toBe(true);
+    expect(canRefundTransition('APPROVED', 'APPROVED')).toBe(false);
+    expect(canRefundTransition('COMPLETED', 'APPROVED')).toBe(false);
+    expect(canRefundTransition('REQUESTED', 'COMPLETED')).toBe(false);
   });
   it('ticket', () => {
     expect(canTicketTransition('ISSUED', 'BOARDED')).toBe(true);

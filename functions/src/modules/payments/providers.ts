@@ -9,6 +9,7 @@
  * provider id is misconfigured. It never simulates a successful production payment.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { defineSecret } from 'firebase-functions/params';
 import {
   AppErrorCode,
   PaymentProviderId,
@@ -25,6 +26,11 @@ export interface ChargeRequest {
   payerMsisdn: string;
   /** Shown to the payer where the provider supports it. */
   description: string;
+  /**
+   * Provider-side idempotency key (the payment reference). Adapters MUST send it so a retried
+   * charge never produces a second prompt or debit.
+   */
+  idempotencyKey: string;
 }
 
 export interface ChargeResult {
@@ -39,11 +45,16 @@ export interface ChargeResult {
 export interface ProviderStatusResult {
   status: 'PENDING' | 'SUCCESSFUL' | 'FAILED';
   providerTransactionId: string | null;
+  /** Amount the provider says it collected. A success without it is not verified (H5). */
   amountMinor: number | null;
+  /** ISO currency the provider reports; anything but ZMW is an exception. */
+  currency: string | null;
   failureReason: string | null;
 }
 
 export interface RefundRequest {
+  /** Our refund id: the provider idempotency key, so a retried refund never pays twice. */
+  refundReference: string;
   paymentReference: string;
   providerTransactionId: string | null;
   amountMinor: number;
@@ -93,13 +104,14 @@ export class MockPaymentProvider implements PaymentProvider {
       status: 'PENDING',
       providerTransactionId: `MOCK-${paymentReference}`,
       amountMinor: null,
+      currency: null,
       failureReason: null,
     };
   }
   async refund(request: RefundRequest): Promise<RefundResult> {
     assertNotProduction('Mock payment provider');
     return {
-      providerRefundId: `MOCKREF-${request.paymentReference}`,
+      providerRefundId: `MOCKREF-${request.refundReference}`,
       status: 'COMPLETED',
       failureReason: null,
     };
@@ -137,6 +149,27 @@ export const INITIABLE_PROVIDERS: readonly ProviderId[] = [
 export function isProviderAllowed(id: ProviderId): boolean {
   if (id === PaymentProviderId.MOCK) return !isProduction();
   return INITIABLE_PROVIDERS.includes(id);
+}
+
+// ------------------------------------------------------------------ webhook secrets
+
+/**
+ * HMAC secret of the MOCK provider's webhook (MOCK — not for production). Secret Manager only:
+ * there is NO default. When it is unset the mock webhook fails closed (docs/adr/0021). Real
+ * providers get their own `defineSecret` when their adapter lands.
+ */
+export const MOCK_WEBHOOK_SECRET = defineSecret('MOCK_WEBHOOK_SECRET');
+
+/** Secrets the webhook function must bind (`secrets: [...]`). */
+export const WEBHOOK_SECRETS = [MOCK_WEBHOOK_SECRET];
+
+/** Resolves the webhook HMAC secret of a provider; null = provider has no webhook (fail closed). */
+export function webhookSecretFor(id: ProviderId): string | null {
+  if (id === PaymentProviderId.MOCK) {
+    const value = MOCK_WEBHOOK_SECRET.value();
+    return value ? value : null;
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ webhook signatures

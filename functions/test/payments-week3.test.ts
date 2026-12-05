@@ -238,6 +238,8 @@ describe('applyVerifiedPaymentResult', () => {
       providerTransactionId: 'MOCK-PAYTEST0001',
       failureReason: null,
       via: 'WEBHOOK',
+      amountMinor: 25_000,
+      currency: 'ZMW',
     });
     expect(out.status).toBe(PaymentStatus.SUCCESSFUL);
     expect(env.store.audits()).toHaveLength(0);
@@ -250,6 +252,8 @@ describe('applyVerifiedPaymentResult', () => {
       providerTransactionId: 'MOCK-PAYTEST0001',
       failureReason: 'Insufficient funds',
       via: 'WEBHOOK',
+      amountMinor: null,
+      currency: null,
     });
     expect(out.status).toBe(PaymentStatus.FAILED);
     expect(out.failureReason).toBe('Insufficient funds');

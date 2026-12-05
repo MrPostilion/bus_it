@@ -1,10 +1,12 @@
 /** Seed helpers for service tests. */
 import type { Role } from '@bus-it/shared';
 import {
+  CashierShiftStatus,
   Collections,
   OperatorStatus,
   RecordStatus,
   UserStatus,
+  type CashierShiftDoc,
   type OperatorDoc,
   type OperatorEmployeeDoc,
   type StationDoc,
@@ -134,4 +136,38 @@ export function seedStation(
     ...audited,
   };
   store.seed(Collections.STATIONS, id, doc);
+}
+
+/** An OPEN cashier shift for `agentUid` (counter cash sales and cash parcels need one). */
+export function seedOpenShift(
+  store: MemoryStore,
+  id: string,
+  agentUid: string,
+  operatorId: string,
+  over: Partial<CashierShiftDoc> = {},
+): CashierShiftDoc {
+  const doc: CashierShiftDoc = {
+    id,
+    operatorId,
+    agentUid,
+    stationId: 'st-lsk',
+    status: CashierShiftStatus.OPEN,
+    openedAt: T,
+    closedAt: null,
+    openingFloatMinor: 0,
+    cashSalesMinor: 0,
+    cashRefundsMinor: 0,
+    mobileMoneySalesMinor: 0,
+    ticketsSold: 0,
+    parcelsRegistered: 0,
+    declaredCashMinor: null,
+    varianceMinor: null,
+    reconciledBy: null,
+    reconciledAt: null,
+    notes: null,
+    ...audited,
+    ...over,
+  };
+  store.seed(Collections.CASHIER_SHIFTS, id, doc);
+  return doc;
 }

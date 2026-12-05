@@ -9,6 +9,33 @@
 
 ---
 
+## 0. Fix status (Payment Engineer, 2026-12-05)
+
+All Critical and High findings were addressed in the working tree on top of `cd6bf45` (uncommitted). Medium and Low findings are out of scope except where a fix covered them in passing (M2 for the touched paths: payment and refund statuses now change via `assertTransition`). Decisions and defaults: [ADR 0020](../adr/0020-payment-integrity-and-refunds.md), [ADR 0021](../adr/0021-environment-guard-and-secrets.md).
+
+| Finding | Fix status      | What changed                                                                                                                                                                                                                                                                                                                                                                                                     | Tests                                                                                                                                                                   |
+| ------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1      | Fixed           | All reads, including the commission rule, now happen before any write in the confirmation transaction.                                                                                                                                                                                                                                                                                                           | `functions/test/payment-fixes.test.ts` "C1 …"; emulator: `functions/test/integration/payments.integration.test.ts` (C1)                                                 |
+| C2      | Fixed           | `mockCompletePayment` calls `assertNotProduction` (fail-closed guard, H10), is limited to platform staff, the initiator or the booking customer (others NOT_FOUND), and accepts only `provider = MOCK`. The webhook secret is `defineSecret('MOCK_WEBHOOK_SECRET')` with no default; unset → 404.                                                                                                                | `functions/test/payment-fixes.test.ts` "C2 …"; `functions/test/payment-guards.test.ts` "C2 the webhook has no default secret"                                           |
+| C3      | Fixed           | Refund amount reserved on request (`refundReservedMinor`); cap re-checked at approval and completion; three-step approval with refund id as provider idempotency key (ADR 0020 §4).                                                                                                                                                                                                                              | `functions/test/payment-fixes.test.ts` "C3 …" (incl. `Promise.all` approvals); emulator: `functions/test/integration/payments.integration.test.ts` (parallel approvals) |
+| H1      | Fixed           | Tenant/owner checks on every payment callable; other tenant → NOT_FOUND, wrong `targetOperatorId` → TENANT_MISMATCH; platform actions audited `crossTenant`.                                                                                                                                                                                                                                                     | `functions/test/payment-fixes.test.ts` "H1 …"                                                                                                                           |
+| H2      | Fixed           | Verified successes are always recorded (SUCCESSFUL + GROSS_RECEIPT); unconfirmable ones become OPEN payment exceptions; FAILED → SUCCESSFUL allowed; one live payment per booking; charge failures leave INITIATED.                                                                                                                                                                                              | `functions/test/payment-fixes.test.ts` "H2 …"                                                                                                                           |
+| H3      | Fixed           | Per-payment try/catch with an error count, oldest first, amount/currency passed through, unqueryable payments past expiry are expired.                                                                                                                                                                                                                                                                           | `functions/test/payment-fixes.test.ts` "H3 …"                                                                                                                           |
+| H4      | Fixed           | Replays return the live payment; post-charge update only INITIATED → PENDING/FAILED via `assertTransition`; `paymentReference` is the provider idempotency key; at most one charge per `CHARGE_RETRY_AFTER_MS`.                                                                                                                                                                                                  | `functions/test/payment-fixes.test.ts` "H4 …"; emulator: `functions/test/integration/payments.integration.test.ts` (parallel replays)                                   |
+| H5      | Fixed           | Amount and currency checked on webhook, status query and reconcile; mismatch → exception, no tickets; webhook refuses events for another provider's payment (`PROVIDER_MISMATCH`).                                                                                                                                                                                                                               | `functions/test/payment-fixes.test.ts` "H5 …"                                                                                                                           |
+| H6      | Partially fixed | Done: refunds require a cancelled booking (policy), void tickets (REFUNDED), reverse fee/commission/net pro rata, provider PENDING → PROCESSING (not COMPLETED), cash refunds via `payments-payCashRefund` and `closeShift`. **Deferred:** a PROCESSING refund has no completion path yet (no provider refund-status poll); the mock never returns PENDING, so this needs the real provider's refund-status API. | `functions/test/payment-fixes.test.ts` "H6 …", "ledger reversal directions"                                                                                             |
+| H7      | Fixed           | OPERATOR_NET always written; payable includes refunds and reversals; open and overlapping periods rejected; stale statements cannot be confirmed; `setCommissionRule` activates effective rules and sales resolve the rule effective at sale time.                                                                                                                                                               | `functions/test/payment-fixes.test.ts` "H7 …"; `functions/test/reporting.test.ts`                                                                                       |
+| H8      | Fixed           | Cash parcels need an open shift and write a CASH_COUNTER payment, GROSS + parcel split and shift counters; mobile-money parcel success writes the split; minimum charge 1 ngwee; success on a cancelled parcel is an exception.                                                                                                                                                                                  | `functions/test/payment-fixes.test.ts` "H8 …"                                                                                                                           |
+| H9      | Fixed           | REFUND creates a reserved refund request (returns its id); REBOOK books seats, issues signed tickets and writes the split in one transaction.                                                                                                                                                                                                                                                                    | `functions/test/payment-fixes.test.ts` "H9 …"                                                                                                                           |
+| H10     | Fixed           | `resolveEnvironment` is pure and fails closed; `-prod` ids are always production; emulator flag only counts for empty/demo/allow-listed projects; `BUSIT_ENV` defaults to production (ADR 0021).                                                                                                                                                                                                                 | `functions/test/payment-guards.test.ts` "H10 …" (16 cases)                                                                                                              |
+| H11     | Fixed           | QR secrets bound on every function that signs/verifies QR codes; webhook binds webhook + QR secrets. **Ops action:** create `MOCK_WEBHOOK_SECRET` in Secret Manager on both projects before the next deploy (any random value in prod).                                                                                                                                                                          | `functions/test/payment-guards.test.ts` "H11 …" (inspects `__endpoint.secretEnvironmentVariables`)                                                                      |
+
+The tests target the pre-fix behaviour described in each finding. They were not re-run against the pre-fix commit: they use APIs and fixtures added by the fixes, such as `payCashRefund`, `seedOpenShift` and optimistic concurrency in the in-memory store. The in-memory store now retries a transaction whose reads changed, like Firestore does, so `Promise.all` races in unit tests are meaningful.
+
+**Emulator integration tests:** executed. `payments.integration.test.ts` and the existing tenancy test both passed (2/2). They ran on a throwaway Firestore emulator with project `demo-busit-it`, port 8087, hub 4411 and logging 4511, using a config kept outside the repo.
+
+---
+
 ## 1. Executive summary
 
 **Is the money path safe for a mock-only pilot? No, not as it stands.** The foundations are sound: integer ngwee, server-side amounts, atomic confirmation, an append-only ledger, and HMAC with durable webhook dedup. Three problems block even a mock pilot:
@@ -47,6 +74,8 @@ Severity:
 
 #### C1. Confirmation reads after writes, so online bookings with a commission rule never confirm [probe]
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "C1 …"; emulator: `functions/test/integration/payments.integration.test.ts` (C1).
+
 - **Where:** `functions/src/modules/payments/payment-service.ts:410-412`. The rule is read (`tx.get` on the commission rule) after the writes at 362, 381-395 and 398-408.
 - **Scenario:** An operator has `activeCommissionRuleId` set (all seeded operators do). The customer creates a booking, so `commissionRuleId` is non-null (`bookings/service.ts:253`). The customer pays, and the webhook, `mockCompletePayment` or `getPaymentStatus` calls `applyVerifiedPaymentResult`. The transaction throws "read after write" (Firestore Admin SDK: "all reads must be executed before all writes"). The probe returned `Firestore rule violated: read after write` and the payment stayed `PENDING`.
 - **Consequences:**
@@ -57,6 +86,8 @@ Severity:
 - **UI:** none.
 
 #### C2. In any mock deployment, any signed-in user can mark a payment successful
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "C2 …"; `functions/test/payment-guards.test.ts` "C2 the webhook has no default secret".
 
 - **Where:**
   - `packages/shared/src/callables.ts:505-514`: `payments-mockCompletePayment` has `access: 'AUTHENTICATED'`.
@@ -73,6 +104,8 @@ Severity:
 - **UI:** customer-web must not show a "simulate payment" control outside the emulator.
 
 #### C3. Refunds can exceed the amount paid, and double approval refunds twice [probe]
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "C3 …" (incl. `Promise.all` approvals); emulator: `functions/test/integration/payments.integration.test.ts` (parallel approvals).
 
 - **Where:**
   - `payment-service.ts:710-717`: the cap ignores refunds that are still REQUESTED.
@@ -94,6 +127,8 @@ Severity:
 
 #### H1. The payment service has no tenant checks, so cross-operator refunds work [probe]
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H1 …".
+
 - **Where:** `payment-service.ts`:
   - `getPaymentStatus` 668-672: any holder of `PAYMENT_READ` can read any payment.
   - `requestRefund` 702.
@@ -107,6 +142,8 @@ Severity:
 - **UI:** none.
 
 #### H2. Verified late or duplicate successes are dropped or wedge the payment (money taken, no record) [probe]
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H2 …".
 
 - **Where:**
   - `payment-service.ts:207-212`: FAILED and EXPIRED are treated as terminal and the success is ignored. This contradicts `state-machines.ts:278-280`, which allows `EXPIRED → SUCCESSFUL` "routed to the late-payment exception".
@@ -128,6 +165,8 @@ Severity:
 
 #### H3. `reconcilePending` is blocked by a single failing payment and ignores amounts
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H3 …".
+
 - **Where:** `functions/src/modules/payments/background.ts:54-116`. There is no try/catch per payment, the query has no ordering (`limit 50`), and `status.amountMinor` is never compared.
 - **Scenario:** Any payment from H2 (G or H), or a counter mobile-money payment with provider MOCK, `isMock: false` and `providerFor` throwing in production (see M8), throws inside the loop. Every 2-minute run aborts at the same document, and the other pending payments behind it are never reconciled or expired.
 - **Fix:**
@@ -138,6 +177,8 @@ Severity:
 - **UI:** none.
 
 #### H4. `initiatePayment` can regress SUCCESSFUL to PENDING, and a replay charges the payer again [probe]
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H4 …"; emulator: `functions/test/integration/payments.integration.test.ts` (parallel replays).
 
 - **Where:**
   - `payment-service.ts:611-638`: after `provider.charge` it writes `status: PENDING` whenever the provider returned PENDING, whatever the current status.
@@ -151,6 +192,8 @@ Severity:
 
 #### H5. Webhooks and status queries never check amount, currency or provider
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H5 …".
+
 - **Where:**
   - `webhook.ts:192-210`: `body.amountMinor` is stored in the receipt but not passed on, and there is no currency field.
   - `webhook.ts:155-160`: the payment is looked up by reference only, and the path provider is never compared with `payment.provider`.
@@ -162,6 +205,8 @@ Severity:
 - **UI:** none.
 
 #### H6. Refunds leave tickets valid, ignore commission, and treat pending as completed
+
+**Fix status:** Partially fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H6 …", "ledger reversal directions".
 
 - **Where:**
   - `payment-service.ts:821-877` touches only the refund, the payment and one REFUND ledger debit. Tickets and the booking are unchanged, and there are no reversing PLATFORM_COMMISSION, OPERATOR_NET or BOOKING_FEE entries.
@@ -178,6 +223,8 @@ Severity:
 - **UI:** counter cash refund flow (agent-web), and refund status display.
 
 #### H7. Settlements: operators without a rule are paid 0, refunds are ignored, overlapping periods double count, and commission is never applied in-app
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H7 …"; `functions/test/reporting.test.ts`.
 
 - **Where:**
   - `reporting/service.ts:448`: `netPayableMinor = totals.netMinor`, which is the OPERATOR_NET entries only.
@@ -197,6 +244,8 @@ Severity:
 
 #### H8. Parcel revenue is outside the ledger and the cashier shift
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H8 …".
+
 - **Where:**
   - `parcels/service.ts:198-202, 210`: a CASH parcel is set to `paymentStatus: PAID` with no payment document, no ledger entry and `cashierShiftId: null`.
   - `payment-service.ts:234-279`: the mobile-money parcel success branch writes no ledger entry.
@@ -211,6 +260,8 @@ Severity:
 
 #### H9. Resolving a payment exception does not move money, seats or tickets
 
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-fixes.test.ts` "H9 …".
+
 - **Where:**
   - `payment-service.ts:883-937`. The REFUND resolution sets the booking to REFUNDED with no refund document, provider refund or ledger entry. REBOOK_SAME_SEATS/OTHER_SEATS set CONFIRMED with zero tickets, no seat writes and no ledger entries; `seatLabels` is ignored.
   - The exception path itself (313-353) writes no GROSS_RECEIPT.
@@ -222,6 +273,8 @@ Severity:
 - **UI:** the exception resolution screen needs seat selection (platform-admin).
 
 #### H10. The production guard fails open (Plausible bypass)
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-guards.test.ts` "H10 …" (16 cases).
 
 - **Where:** `functions/src/lib/config.ts:11-14` (the `BUSIT_ENV` default is `'local'`) and `config.ts:25-26` (`isEmulator()` is checked before the `-prod` project pattern).
 - **Scenario:**
@@ -235,6 +288,8 @@ Severity:
 - **UI:** none.
 
 #### H11. Secrets are not bound to the functions that use them (Plausible functional break)
+
+**Fix status:** Fixed. See §0. Tests: `functions/test/payment-guards.test.ts` "H11 …" (inspects `__endpoint.secretEnvironmentVariables`).
 
 - **Where:** `functions/src/lib/qr.ts:21-23` defines `QR_SIGNING_KEY` and `QR_KEY_ID` with `defineSecret`, but no function declares `secrets: [...]` (grep finds no `secrets:` option in use). `webhook.ts:41` reads the webhook secret from `process.env` (CLAUDE.md rule 12).
 - **Scenario (Plausible):** When deployed, `QR_SIGNING_KEY.value()` is empty, so `signTicketToken` throws `QR_SIGNING_KEY is not configured` inside the confirmation transaction and no online booking is confirmed. To confirm, deploy to bus-it-dev and run a mock payment.
@@ -396,15 +451,31 @@ Severity:
 
 ### Findings that need a UI change (app development is paused)
 
-| Finding | App(s)                       | Change                                                      |
-| ------- | ---------------------------- | ----------------------------------------------------------- |
-| C2      | customer-web                 | Hide the "simulate payment" control outside the emulator    |
-| C3      | operator-web                 | Show PROCESSING and PENDING refund states                   |
-| H2      | platform-admin               | Exception queue shows paid-after-cancel / duplicate payment |
-| H6      | agent-web                    | Counter cash refund flow, refund status display             |
-| H7      | platform-admin               | Settlement period picker prevents overlaps and open periods |
-| H8      | agent-web                    | Open-shift prompt in parcel registration                    |
-| H9      | platform-admin               | Seat selection when resolving an exception                  |
-| M5      | operator-web, platform-admin | Report and dashboard labels                                 |
+The backend changes keep the API backward compatible: inputs are unchanged except for the new callable `payments-payCashRefund`, and all new document fields are optional. The UI changes below are still required.
+
+| Finding | App(s)                       | Change                                                                                                                                                                                   |
+| ------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C2      | customer-web                 | Hide the "simulate payment" control outside the emulator (the backend now refuses it in production and for non-owners)                                                                   |
+| C3, H6  | operator-web                 | Show refund states APPROVED (in flight), PROCESSING and FAILED; a repeat approve on APPROVED is a no-op for 2 min                                                                        |
+| H2, H5  | platform-admin               | Exception queue: payments with `exceptionStatus == OPEN` and their `exceptionReason` (SEATS_LOST, NOT_PAYABLE, DUPLICATE_PAYMENT, AMOUNT_MISMATCH, AMOUNT_UNVERIFIED, CURRENCY_MISMATCH) |
+| H6      | operator-web                 | "Refund" on a confirmed booking must cancel first (`bookings-cancelBooking` with `requestRefund`); a direct request now returns INVALID_STATE_TRANSITION                                 |
+| H6      | agent-web                    | Counter cash refund payout (`payments-payCashRefund`), drawer-short error, refund status display; shift close shows cash refunds                                                         |
+| H7      | platform-admin               | Settlement period picker: only closed periods, no overlaps; handle "stale statement, regenerate" on confirm                                                                              |
+| H8      | agent-web                    | Open-shift prompt before cash parcel registration; charge must be at least K0.01                                                                                                         |
+| H9      | platform-admin               | Seat selection when rebooking an exception; REFUND resolution now returns a refund id to approve                                                                                         |
+| M5      | operator-web, platform-admin | Report and dashboard labels                                                                                                                                                              |
 
 All other fixes are backend-only.
+
+### Defaults chosen for the open questions (ADR 0020)
+
+| Question                | Default (fail closed)                                                                                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q2 refund policy        | A refund requires the booking to be cancelled first (`REFUND_REQUIRES_CANCELLED_BOOKING`). Partial refunds are allowed up to the amount received. Fee and commission are reversed pro rata (`REFUND_REVERSES_SPLIT_PRO_RATA`). No cut-off times are enforced yet. |
+| Q3 cash refunds         | Paid from the paying cashier's open shift drawer (`payment:cash.accept`) after approval (`refund:approve`). The drawer must hold the cash.                                                                                                                        |
+| Q4 late payments        | Recorded and held as an OPEN exception for a human decision. Never auto-refunded or auto-confirmed. Resolution stays platform-only.                                                                                                                               |
+| Q5 commission changes   | The rule effective at sale time applies. Future-dated rules activate on their date. Exempt routes are not honoured yet.                                                                                                                                           |
+| Q6 settlements          | Closed periods only, no overlaps. Refunds after a period fall into the next one. Confirmation refuses stale statements.                                                                                                                                           |
+| Q7 parcel pricing       | Entered by the agent, minimum 1 ngwee. Parcel commission terms apply.                                                                                                                                                                                             |
+| Q8 pilot exposure       | Mock completion refused in production and for non-owners.                                                                                                                                                                                                         |
+| Q9 separation of duties | Not enforced (both actions audited).                                                                                                                                                                                                                              |

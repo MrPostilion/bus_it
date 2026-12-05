@@ -185,7 +185,8 @@ Database: Cloud Firestore Native mode, `(default)`, location `africa-south1`. Ty
 
 ### payments/{paymentId}
 
-- **Fields:** id; operatorId; paymentReference; purpose BOOKING|PARCEL; bookingId|null; parcelId|null; method MOBILE_MONEY|CARD|CASH; provider; channel; amountMinor; currency; status INITIATED|PENDING|SUCCESSFUL|FAILED|EXPIRED|REFUND_PENDING|REFUNDED; payerMsisdn|null; initiatedByUid; cashierShiftId|null; providerTransactionId|null; failureReason|null; expiresAt; confirmedAt|null; confirmedVia WEBHOOK|STATUS_QUERY|COUNTER_CASH|null; refundedMinor; providerFeeMinor; isMock bool; Audited.
+- **Fields:** id; operatorId; paymentReference; purpose BOOKING|PARCEL; bookingId|null; parcelId|null; method MOBILE_MONEY|CARD|CASH; provider; channel; amountMinor; currency; status INITIATED|PENDING|SUCCESSFUL|FAILED|EXPIRED|REFUND_PENDING|REFUNDED; payerMsisdn|null; initiatedByUid; cashierShiftId|null; providerTransactionId|null; failureReason|null; expiresAt; confirmedAt|null; confirmedVia WEBHOOK|STATUS_QUERY|COUNTER_CASH|null; refundedMinor; providerFeeMinor; isMock bool; refundReservedMinor? (amount of REQUESTED/APPROVED/PROCESSING refunds not yet completed; absent = 0); receivedAmountMinor?|null (amount the provider reported on verified success; refunds are capped at `receivedAmountMinor ?? amountMinor`); exceptionReason? SEATS_LOST|NOT_PAYABLE|DUPLICATE_PAYMENT|AMOUNT_MISMATCH|AMOUNT_UNVERIFIED|CURRENCY_MISMATCH; exceptionStatus? OPEN|RESOLVED; chargeRequestedAt?|null (last provider charge request; at most one per `CHARGE_RETRY_AFTER_MS`); Audited. All new fields are optional, so existing documents stay valid (ADR 0020).
+- **Transitions (ADR 0020):** FAILED → SUCCESSFUL is allowed for a verified late success; EXPIRED → SUCCESSFUL as before. A verified success is never dropped: when it cannot confirm its booking/parcel it is recorded SUCCESSFUL with a GROSS_RECEIPT and an OPEN exception. `bookings.paymentId` / `parcels.paymentId` point at the live payment (one live payment per booking/parcel).
 - **Id:** auto-id. **Uniqueness:** `paymentRef__global__{ref}`.
 - **Read:** payer (`initiatedByUid == auth.uid`, limited fields via callable preferred); staff(op) payment:read roles; platform. **Write:** F.
 - **Indexes:** (status ASC, createdAt ASC) — reconciliation; (operatorId ASC, status ASC, createdAt DESC); (bookingId ASC, createdAt DESC); (cashierShiftId ASC, createdAt ASC); (providerTransactionId ASC).
@@ -204,12 +205,13 @@ Database: Cloud Firestore Native mode, `(default)`, location `africa-south1`. Ty
 
 ### refunds/{refundId}
 
-- **Fields:** id; operatorId; paymentId; bookingId|null; parcelId|null; amountMinor; currency; reason; status REQUESTED|APPROVED|REJECTED|PROCESSING|COMPLETED|FAILED; requestedBy; approvedBy|null; approvedAt|null; providerRefundId|null; completedAt|null; failureReason|null; Audited.
-- **Read:** staff(op) refund roles; platform. **Write:** F. **Indexes:** (operatorId ASC, status ASC, createdAt DESC); (status ASC, createdAt ASC). **Rule:** sum of non-rejected refunds ≤ payment amount (checked in transaction). **Retention:** permanent.
+- **Fields:** id; operatorId; paymentId; bookingId|null; parcelId|null; amountMinor; currency; reason; status REQUESTED|APPROVED|REJECTED|PROCESSING|COMPLETED|FAILED; requestedBy; approvedBy|null; approvedAt|null; providerRefundId|null; completedAt|null; failureReason|null; cashierShiftId?|null (shift drawer that paid a cash refund); Audited.
+- **Transitions:** `REFUND_TRANSITIONS` — REQUESTED → APPROVED|REJECTED; APPROVED → PROCESSING|COMPLETED|FAILED; PROCESSING → COMPLETED|FAILED; COMPLETED, REJECTED, FAILED terminal.
+- **Read:** staff(op) refund roles; platform. **Write:** F. **Indexes:** (operatorId ASC, status ASC, createdAt DESC); (status ASC, createdAt ASC). **Rule:** the amount is reserved on the payment (`refundReservedMinor`) when the refund is requested, in the same transaction; `refundedMinor + refundReservedMinor ≤ received amount` is checked on request and again at approval and completion. REJECTED/FAILED release the reservation; COMPLETED moves it to `refundedMinor`. **Retention:** permanent.
 
 ### cashierShifts/{shiftId}
 
-- **Fields:** id; operatorId; agentUid; stationId; status OPEN|CLOSED|RECONCILED; openedAt; closedAt|null; openingFloatMinor; cashSalesMinor; mobileMoneySalesMinor; ticketsSold; parcelsRegistered; declaredCashMinor|null; varianceMinor|null; reconciledBy|null; reconciledAt|null; notes|null; Audited.
+- **Fields:** id; operatorId; agentUid; stationId; status OPEN|CLOSED|RECONCILED; openedAt; closedAt|null; openingFloatMinor; cashSalesMinor; mobileMoneySalesMinor; ticketsSold; parcelsRegistered; cashRefundsMinor? (cash refunds paid from this drawer; absent = 0; expected cash at close = float + cash sales − cash refunds); declaredCashMinor|null; varianceMinor|null; reconciledBy|null; reconciledAt|null; notes|null; Audited.
 - **Uniqueness:** `openShift__{uid}__OPEN` created on open, deleted on close (one open shift per agent).
 - **Read:** the agent (own); staff(op) managers; platform. **Write:** F (counters via `FieldValue.increment` inside sale transactions).
 - **Indexes:** (operatorId ASC, openedAt DESC); (agentUid ASC, openedAt DESC). **Retention:** permanent.
@@ -256,18 +258,19 @@ Database: Cloud Firestore Native mode, `(default)`, location `africa-south1`. Ty
 ### commissionRules/{ruleId}
 
 - **Fields:** id; operatorId; version; ticketPercentBp; bookingFeeMinor; bookingFeeBorneBy CUSTOMER|OPERATOR; parcelPercentBp; parcelFixedFeeMinor; exempt; exemptRouteIds[]; effectiveFrom; effectiveTo|null; supersededBy|null; createdAt; createdBy; reason.
-- **Immutable** except `effectiveTo`/`supersededBy` set once when superseded. **Read:** platform; staff(op) OPERATOR_ADMIN/MANAGER. **Write:** F. **Indexes:** (operatorId ASC, effectiveFrom DESC). **Retention:** permanent.
+- **Immutable** except `effectiveTo`/`supersededBy` set once when superseded. **Resolution:** a sale uses the operator's rule effective at sale time (highest `version` with `effectiveFrom ≤ t` and no `effectiveTo` ≤ t); `operators.activeCommissionRuleId` is set when a rule takes effect and is only a fallback when the operator has no rule documents. No rule = no commission, the operator net is the whole fare. **Read:** platform; staff(op) OPERATOR_ADMIN/MANAGER. **Write:** F. **Indexes:** (operatorId ASC, effectiveFrom DESC). **Retention:** permanent.
 
 ### ledgerEntries/{entryId}
 
 - **Fields:** id; operatorId; entryType GROSS_RECEIPT|PLATFORM_COMMISSION|BOOKING_FEE|PROVIDER_FEE|OPERATOR_NET|REFUND|COMMISSION_REVERSAL|ADJUSTMENT|SETTLEMENT; direction CREDIT|DEBIT; amountMinor (≥ 0); currency; sourceType PAYMENT|REFUND|ADJUSTMENT|SETTLEMENT; sourceId; paymentId|null; bookingId|null; parcelId|null; commissionRuleId|null; channel|null; paymentMethod|null; businessDate; reversesEntryId|null; occurredAt; createdAt; createdBy; correlationId.
+- **Per payment (ADR 0020):** GROSS_RECEIPT CREDIT when money is verified received (also for exceptions); on a confirmed sale BOOKING_FEE CREDIT, PLATFORM_COMMISSION DEBIT and OPERATOR_NET CREDIT (OPERATOR_NET is written even without a rule; parcels use the parcel commission terms). A refund writes REFUND DEBIT (`sourceType REFUND`, `sourceId` = refund id) plus pro-rata reversals of the original split — BOOKING_FEE DEBIT, COMMISSION_REVERSAL CREDIT, OPERATOR_NET DEBIT, each with `reversesEntryId` — computed on the cumulative refunded amount so partial refunds reverse each component exactly once (a 1-ngwee rounding correction may appear in the opposite direction).
 - **Append-only:** created with `create()`, never updated/deleted; corrections are reversing entries. **Read:** platform; staff(op) OPERATOR_ADMIN (via reports). **Write:** F.
 - **Indexes:** (operatorId ASC, businessDate ASC, entryType ASC); (sourceType ASC, sourceId ASC); (businessDate ASC, entryType ASC). **Retention:** permanent, never TTL.
 
 ### settlementStatements/{statementId}
 
 - **Fields:** id; operatorId; periodStart; periodEnd (dates); grossMinor; commissionMinor; bookingFeesMinor; providerFeesMinor; refundsMinor; netPayableMinor; currency; entryCount; status DRAFT|ISSUED|CONFIRMED|DISPUTED; confirmedBy|null; confirmedAt|null; externalPaymentReference|null; csvPath|null; notes|null; Audited.
-- **Id:** `{operatorId}__{periodStart}__{periodEnd}` (one per operator per period). Figures immutable after ISSUED. **Read:** platform; staff(op) OPERATOR_ADMIN. **Write:** F. **Retention:** permanent.
+- **Id:** `{operatorId}__{periodStart}__{periodEnd}` (one per operator per period). Figures immutable after ISSUED. Figures are signed ledger totals (credits positive, debits negative, so `commissionMinor`, `refundsMinor` and `providerFeesMinor` are ≤ 0); `commissionMinor` is net of COMMISSION_REVERSAL. `netPayableMinor = grossMinor − bookingFeesMinor + commissionMinor + refundsMinor + providerFeesMinor`, i.e. received minus fees, commission, refunds and provider fees (ADR 0020). A period must end before today (Africa/Lusaka) and may not overlap another ISSUED/CONFIRMED statement of the operator; confirmation recomputes the totals and refuses a stale statement. **Read:** platform; staff(op) OPERATOR_ADMIN. **Write:** F. **Retention:** permanent.
 
 ### notifications/{notificationId}
 

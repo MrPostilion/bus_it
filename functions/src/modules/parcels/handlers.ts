@@ -1,10 +1,14 @@
 /** Callable wrappers for module parcels. */
 import { callable } from '../../lib/with-auth.js';
+import { QR_SECRETS } from '../../lib/qr.js';
 import { defaultDeps, toServiceCtx } from '../../lib/service-kit.js';
 import * as svc from './service.js';
 
-export const registerParcel = callable('parcels-registerParcel', (input, ctx) =>
-  svc.registerParcel(defaultDeps(), toServiceCtx(ctx), input),
+/** H11: the parcel label token is signed with the QR key. */
+export const registerParcel = callable(
+  'parcels-registerParcel',
+  (input, ctx) => svc.registerParcel(defaultDeps(), toServiceCtx(ctx), input),
+  { secrets: [...QR_SECRETS] },
 );
 export const scanParcel = callable('parcels-scanParcel', (input, ctx) =>
   svc.scanParcel(defaultDeps(), toServiceCtx(ctx), input),

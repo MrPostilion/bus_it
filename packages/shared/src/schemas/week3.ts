@@ -68,7 +68,19 @@ export const resolvePaymentExceptionInput = z.strictObject({
   seatLabels: z.array(z.string()).max(6).optional(),
   reason,
 });
-/** payments-mockCompletePayment: emulator/dev only; throws MOCK_PROVIDER_FORBIDDEN in production. */
+/**
+ * payments-payCashRefund: a cashier pays out an APPROVED cash refund from their OPEN shift's
+ * drawer (docs/adr/0020). Completes the refund and adds to the shift's `cashRefundsMinor`.
+ */
+export const payCashRefundInput = z.strictObject({
+  refundId: docId,
+  idempotencyKey,
+});
+/**
+ * payments-mockCompletePayment: emulator/dev only; throws MOCK_PROVIDER_FORBIDDEN in production.
+ * Only the payer (or the booking's customer) and platform staff may drive it, and only for a
+ * payment created with provider MOCK.
+ */
 export const mockCompletePaymentInput = z.strictObject({
   paymentId: docId,
   outcome: z.enum(['SUCCESS', 'FAILED']),

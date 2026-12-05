@@ -10,8 +10,11 @@
 import type { z } from 'zod';
 import { createHash } from 'node:crypto';
 import {
+  addMinor,
   AppErrorCode,
+  CashierShiftStatus,
   Collections,
+  lusakaDateKey,
   PARCEL_ACTIONS_REQUIRING_TRIP,
   PARCEL_OTP_LENGTH,
   PARCEL_OTP_MAX_ATTEMPTS,
@@ -21,11 +24,18 @@ import {
   ParcelPaymentStatus,
   ParcelScanAction,
   ParcelStatus,
+  PaymentMethod,
+  PaymentProviderId,
+  PaymentPurpose,
+  PaymentStatus,
   Permission,
   QR_PARCEL_PREFIX,
+  SalesChannel,
   UniqueKeyKind,
   canParcelTransition,
   normaliseUniqueValue,
+  type CashierShiftDoc,
+  type PaymentDoc,
   type ParcelCollectionDoc,
   type ParcelDoc,
   type ParcelEventDoc,
@@ -45,7 +55,10 @@ import type {
 } from '@bus-it/shared';
 import { requireTenant } from '../../lib/auth-context.js';
 import { AppError } from '../../lib/errors.js';
-import { newTrackingNumber, randomCode } from '../../lib/ids.js';
+import { newPaymentReference, newTrackingNumber, randomCode } from '../../lib/ids.js';
+import { writeGrossReceipt, writeSaleSplit } from '../../lib/ledger.js';
+import { PARCEL_MIN_CHARGE_MINOR } from '../payments/policy.js';
+import { resolveCommissionRule } from '../payments/service.js';
 import { parcelEventsPath } from '../../lib/paths.js';
 import { signToken } from '../../lib/qr.js';
 import {
@@ -121,7 +134,12 @@ function appendEvent(
 
 /**
  * Registers a parcel and issues its tracking number and signed label token.
- * CASH is paid at the counter; MOBILE_MONEY fails closed until the provider flow lands.
+ *
+ * CASH (H8): needs the agent's OPEN cashier shift; writes a SUCCESSFUL CASH_COUNTER payment,
+ * GROSS_RECEIPT / PLATFORM_COMMISSION / OPERATOR_NET ledger entries (parcel commission terms of
+ * the rule in force) and adds the charge to the shift's `cashSalesMinor`, all in this
+ * transaction. MOBILE_MONEY registers the parcel UNPAID; payments-initiatePayment collects it.
+ * The agent-entered charge must be at least PARCEL_MIN_CHARGE_MINOR (policy Q7).
  */
 export async function registerParcel(
   deps: Deps,
@@ -135,11 +153,34 @@ export async function registerParcel(
   paymentId: string | null;
 }> {
   const scope = requireTenant(ctx.actor);
+  if (input.chargeMinor < PARCEL_MIN_CHARGE_MINOR) {
+    throw new AppError(AppErrorCode.VALIDATION_FAILED, 'A parcel charge is required', undefined, {
+      chargeMinor: [`Must be at least ${PARCEL_MIN_CHARGE_MINOR} ngwee`],
+    });
+  }
+  const isCash = input.paymentMethod === 'CASH';
 
   return deps.store.runTransaction(
     async (tx) => {
       const now = nowOf(deps);
-      assertOperatorActive(await loadOperator(tx, scope.operatorId));
+      const operator = await loadOperator(tx, scope.operatorId);
+      assertOperatorActive(operator);
+
+      const shift = isCash
+        ? ((
+            await tx.query<CashierShiftDoc>(Collections.CASHIER_SHIFTS, [
+              { field: 'agentUid', op: '==', value: ctx.actor.uid },
+              { field: 'status', op: '==', value: CashierShiftStatus.OPEN },
+            ])
+          ).find((x) => x.operatorId === scope.operatorId) ?? null)
+        : null;
+      if (isCash && !shift) {
+        throw new AppError(
+          AppErrorCode.SHIFT_NOT_OPEN,
+          'Open a cashier shift before taking cash for parcels',
+        );
+      }
+      const rule = isCash ? await resolveCommissionRule(tx, operator, now) : null;
 
       const origin = await loadStation(
         tx,
@@ -163,6 +204,7 @@ export async function registerParcel(
 
       const trackingNumber = newTrackingNumber();
       const parcelId = deps.newId();
+      const paymentId = isCash ? deps.newId() : null;
       const spec: UniqueSpec = {
         kind: UniqueKeyKind.PARCEL_TRACKING_NUMBER,
         scope: uniqueScope(scope.operatorId),
@@ -198,18 +240,17 @@ export async function registerParcel(
         declaredValueMinor: input.declaredValueMinor,
         chargeMinor: input.chargeMinor,
         currency: 'ZMW',
-        paymentStatus:
-          input.paymentMethod === 'CASH' ? ParcelPaymentStatus.PAID : ParcelPaymentStatus.UNPAID,
-        paymentId: null,
+        paymentStatus: isCash ? ParcelPaymentStatus.PAID : ParcelPaymentStatus.UNPAID,
+        paymentId,
         tripId: input.tripId,
-        status: input.paymentMethod === 'CASH' ? ParcelStatus.ACCEPTED : ParcelStatus.REGISTERED,
+        status: isCash ? ParcelStatus.ACCEPTED : ParcelStatus.REGISTERED,
         handlingInstructions: input.handlingInstructions,
         photoPath: input.photoPath,
         externalMerchantReference: input.externalMerchantReference,
         labelToken,
         registeredByUid: ctx.actor.uid,
         registeredAtStationId: origin.id,
-        cashierShiftId: null,
+        cashierShiftId: shift?.id ?? null,
         lastEventAt: now,
         lastStationId: origin.id,
         collectedAt: null,
@@ -221,6 +262,71 @@ export async function registerParcel(
 
       tx.create(Collections.PARCELS, parcelId, asDoc(doc));
       createUniques(tx, now, [spec]);
+      if (shift && paymentId) {
+        const payment: PaymentDoc = {
+          id: paymentId,
+          operatorId: scope.operatorId,
+          paymentReference: newPaymentReference(),
+          purpose: PaymentPurpose.PARCEL,
+          bookingId: null,
+          parcelId,
+          method: PaymentMethod.CASH,
+          provider: PaymentProviderId.CASH_COUNTER,
+          channel: SalesChannel.COUNTER,
+          amountMinor: input.chargeMinor,
+          currency: 'ZMW',
+          status: PaymentStatus.SUCCESSFUL,
+          payerMsisdn: null,
+          initiatedByUid: ctx.actor.uid,
+          cashierShiftId: shift.id,
+          providerTransactionId: null,
+          failureReason: null,
+          expiresAt: now,
+          confirmedAt: now,
+          confirmedVia: 'COUNTER_CASH',
+          refundedMinor: 0,
+          refundReservedMinor: 0,
+          receivedAmountMinor: input.chargeMinor,
+          exceptionReason: null,
+          exceptionStatus: null,
+          chargeRequestedAt: null,
+          providerFeeMinor: 0,
+          isMock: false,
+          schemaVersion: 1,
+          createdAt: now,
+          createdBy: ctx.actor.uid,
+          updatedAt: now,
+          updatedBy: ctx.actor.uid,
+        };
+        tx.create(Collections.PAYMENTS, paymentId, asDoc(payment));
+        const base = {
+          operatorId: scope.operatorId,
+          paymentId,
+          bookingId: null,
+          parcelId,
+          commissionRuleId: rule?.id ?? null,
+          channel: SalesChannel.COUNTER,
+          paymentMethod: PaymentMethod.CASH,
+          businessDate: lusakaDateKey(now.toDate()),
+          occurredAt: now,
+          createdAt: now,
+          createdBy: ctx.actor.uid,
+          correlationId: ctx.audit.correlationId,
+        };
+        writeGrossReceipt(tx, deps.newId, base, input.chargeMinor);
+        writeSaleSplit(tx, deps.newId, base, {
+          bookingFeeMinor: 0,
+          commissionBaseMinor: input.chargeMinor,
+          rule,
+          kind: 'PARCEL',
+        });
+        tx.update(Collections.CASHIER_SHIFTS, shift.id, {
+          cashSalesMinor: addMinor(shift.cashSalesMinor, input.chargeMinor),
+          parcelsRegistered: shift.parcelsRegistered + 1,
+          updatedAt: now,
+          updatedBy: ctx.actor.uid,
+        });
+      }
       appendEvent(tx, doc, ctx, now, {
         fromStatus: null,
         toStatus: ParcelStatus.ACCEPTED,
@@ -244,7 +350,7 @@ export async function registerParcel(
         trackingNumber,
         status: doc.status,
         labelToken,
-        paymentId: null,
+        paymentId,
       };
     },
     {

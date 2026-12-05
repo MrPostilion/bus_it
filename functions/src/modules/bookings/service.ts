@@ -18,7 +18,6 @@ import {
   AppErrorCode,
   assertTransition,
   BOOKING_TRANSITIONS,
-  calculateCommission,
   Collections,
   GLOBAL_SCOPE,
   lusakaDateKey,
@@ -29,7 +28,6 @@ import {
   PaymentPurpose,
   PaymentStatus,
   Permission,
-  RefundStatus,
   SalesChannel,
   SEAT_HOLD_MAX_TOTAL_MINUTES,
   SEAT_HOLD_MINUTES,
@@ -44,10 +42,8 @@ import {
   type CashierShiftDoc,
   type CommissionRuleDoc,
   type CreateBookingInput,
-  type LedgerEntryDoc,
   type PassengerInfo,
   type PaymentDoc,
-  type RefundDoc,
   type SeatHoldDoc,
   type TicketDoc,
   type TripDoc,
@@ -73,7 +69,10 @@ import {
   type UniqueSpec,
 } from '../../lib/service-kit.js';
 import { instant, type Filter, type Instant, type Tx } from '../../lib/store.js';
+import { writeGrossReceipt, writeSaleSplit, type LedgerBase } from '../../lib/ledger.js';
 import { assertAllAvailable, loadBookableTrip, loadSeats } from '../inventory/service.js';
+import { refundableOf, writeRefundRequest } from '../payments/payment-service.js';
+import { resolveCommissionRule } from '../payments/service.js';
 import { assertBookable, assertJourney, fareFor, toIso } from '../trips/service.js';
 
 const MINUTE_MS = 60_000;
@@ -130,14 +129,16 @@ const ticketNumberUnique = (operatorId: string, ticketId: string, number: string
   label: 'Ticket number',
 });
 
-/** Booking fee charged to the customer, from the operator's active commission rule. */
+/**
+ * The operator's commission rule in force at `at` (by effective dates, H7). Frozen on the
+ * booking as `commissionRuleId` so later rule changes never reprice it.
+ */
 export async function loadCommissionRule(
   tx: Tx,
   operatorId: string,
+  at: Instant,
 ): Promise<CommissionRuleDoc | null> {
-  const operator = await loadOperator(tx, operatorId);
-  if (!operator.activeCommissionRuleId) return null;
-  return tx.get<CommissionRuleDoc>(Collections.COMMISSION_RULES, operator.activeCommissionRuleId);
+  return resolveCommissionRule(tx, await loadOperator(tx, operatorId), at);
 }
 
 export const bookingFeeOf = (rule: CommissionRuleDoc | null): number =>
@@ -212,7 +213,8 @@ export async function createBooking(
           });
         }
       }
-      const bookingFeeMinor = bookingFeeOf(await loadCommissionRule(tx, trip.operatorId));
+      const rule = await resolveCommissionRule(tx, operator, now);
+      const bookingFeeMinor = bookingFeeOf(rule);
       const subtotalMinor = multiplyMinor(fareMinorPerSeat, input.passengers.length);
       const totalMinor = addMinor(subtotalMinor, bookingFeeMinor);
 
@@ -250,7 +252,7 @@ export async function createBooking(
         status: 'PENDING_PAYMENT',
         paymentId: null,
         ticketIds: [],
-        commissionRuleId: operator.activeCommissionRuleId,
+        commissionRuleId: rule?.id ?? null,
         expiresAt: hold.expiresAt,
         confirmedAt: null,
         cancelledAt: null,
@@ -351,7 +353,7 @@ export async function createCounterBooking(
       const seats = await loadSeats(tx, trip.id, seatLabels);
       assertAllAvailable(seats, seatLabels, now.toMillis());
 
-      const rule = await loadCommissionRule(tx, trip.operatorId);
+      const rule = await resolveCommissionRule(tx, operator, now);
       const bookingFeeMinor = bookingFeeOf(rule);
       const subtotalMinor = multiplyMinor(fareMinorPerSeat, input.passengers.length);
       const totalMinor = addMinor(subtotalMinor, bookingFeeMinor);
@@ -425,7 +427,7 @@ export async function createCounterBooking(
         status: isCash ? 'CONFIRMED' : 'PENDING_PAYMENT',
         paymentId,
         ticketIds: isCash ? [...ticketIds] : [],
-        commissionRuleId: operator.activeCommissionRuleId,
+        commissionRuleId: rule?.id ?? null,
         expiresAt,
         confirmedAt: isCash ? now : null,
         cancelledAt: null,
@@ -628,54 +630,29 @@ interface CashLedgerInput {
   rule: CommissionRuleDoc | null;
 }
 
-/** Append-only ledger entries for a counter cash sale (docs/adr/0007). */
+/** Append-only ledger entries for a counter cash sale (docs/adr/0007, docs/adr/0020). */
 function writeCashLedger(tx: Tx, deps: Deps, ctx: ServiceCtx, input: CashLedgerInput): void {
-  const businessDate = lusakaDateKey(input.now.toDate());
-  const base = {
+  const base: LedgerBase = {
     operatorId: input.operatorId,
-    currency: 'ZMW' as const,
-    sourceType: 'PAYMENT' as const,
-    sourceId: input.paymentId,
     paymentId: input.paymentId,
     bookingId: input.bookingId,
     parcelId: null,
     commissionRuleId: input.commissionRuleId,
     channel: SalesChannel.COUNTER,
     paymentMethod: PaymentMethod.CASH,
-    businessDate,
-    reversesEntryId: null,
+    businessDate: lusakaDateKey(input.now.toDate()),
     occurredAt: input.now,
     createdAt: input.now,
     createdBy: ctx.actor.uid,
     correlationId: ctx.audit.correlationId,
   };
-  const entry = (
-    entryType: LedgerEntryDoc['entryType'],
-    direction: LedgerEntryDoc['direction'],
-    amountMinor: number,
-  ): void => {
-    if (amountMinor <= 0) return;
-    const doc: LedgerEntryDoc = {
-      id: deps.newId(),
-      entryType,
-      direction,
-      amountMinor,
-      ...base,
-    };
-    tx.create(Collections.LEDGER_ENTRIES, doc.id, asDoc(doc));
-  };
-
-  entry('GROSS_RECEIPT', 'CREDIT', input.totalMinor);
-  entry('BOOKING_FEE', 'CREDIT', input.bookingFeeMinor);
-  if (input.rule) {
-    const commission = calculateCommission({
-      grossMinor: input.subtotalMinor,
-      percentBp: input.rule.ticketPercentBp,
-      exempt: input.rule.exempt,
-    });
-    entry('PLATFORM_COMMISSION', 'DEBIT', commission.commissionMinor);
-    entry('OPERATOR_NET', 'CREDIT', commission.operatorNetMinor);
-  }
+  writeGrossReceipt(tx, deps.newId, base, input.totalMinor);
+  writeSaleSplit(tx, deps.newId, base, {
+    bookingFeeMinor: input.bookingFeeMinor,
+    commissionBaseMinor: input.subtotalMinor,
+    rule: input.rule,
+    kind: 'TICKET',
+  });
 }
 
 // ---------------------------------------------------------------- reads
@@ -805,31 +782,20 @@ export async function cancelBooking(
       });
     }
 
+    // C3: the refund is for what is left after completed AND pending refunds, and reserves it
+    // on the payment in this transaction. Nothing left = no refund request.
+    let refundId: string | null = null;
     if (input.requestRefund && payment && payment.status === PaymentStatus.SUCCESSFUL) {
-      const refundId = deps.newId();
-      const refund: RefundDoc = {
-        id: refundId,
-        operatorId: booking.operatorId,
-        paymentId: payment.id,
-        bookingId: booking.id,
-        parcelId: null,
-        amountMinor: subtractMinor(payment.amountMinor, payment.refundedMinor),
-        currency: 'ZMW',
-        reason: input.reason,
-        status: RefundStatus.REQUESTED,
-        requestedBy: actor.uid,
-        approvedBy: null,
-        approvedAt: null,
-        providerRefundId: null,
-        completedAt: null,
-        failureReason: null,
-        schemaVersion: 1,
-        createdAt: now,
-        createdBy: actor.uid,
-        updatedAt: now,
-        updatedBy: actor.uid,
-      };
-      tx.create(Collections.REFUNDS, refundId, asDoc(refund));
+      const refundable = refundableOf(payment);
+      if (refundable > 0) {
+        refundId = writeRefundRequest(tx, deps, ctx, {
+          payment,
+          amountMinor: refundable,
+          reason: input.reason,
+          now,
+          crossTenant: scope.crossTenant,
+        }).id;
+      }
     }
 
     writeOutbox(tx, now, deps.newId(), {
@@ -837,7 +803,7 @@ export async function cancelBooking(
       operatorId: booking.operatorId,
       aggregateType: 'booking',
       aggregateId: booking.id,
-      payload: { reason: input.reason, requestRefund: input.requestRefund },
+      payload: { reason: input.reason, requestRefund: input.requestRefund, refundId },
       correlationId: ctx.audit.correlationId,
     });
     audit(tx, ctx, {

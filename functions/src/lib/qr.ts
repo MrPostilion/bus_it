@@ -21,6 +21,11 @@ import {
 export const QR_SIGNING_KEY = defineSecret('QR_SIGNING_KEY');
 /** Key id published alongside the public key so rotation is possible without breaking old tokens. */
 export const QR_KEY_ID = defineSecret('QR_KEY_ID');
+/**
+ * Bind these on every function that signs or verifies tokens (`secrets: [...QR_SECRETS]`):
+ * a deployed function can only read a secret it declares (docs/adr/0021).
+ */
+export const QR_SECRETS = [QR_SIGNING_KEY, QR_KEY_ID];
 
 export interface KeyPair {
   kid: string;

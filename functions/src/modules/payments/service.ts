@@ -25,12 +25,13 @@ import {
   UniqueKeyKind,
   type CashierShiftDoc,
   type CommissionRuleDoc,
+  type OperatorDoc,
   type StationDoc,
 } from '@bus-it/shared';
 import type { z } from 'zod';
 import { requireTenant, resolveTenant } from '../../lib/auth-context.js';
 import { AppError } from '../../lib/errors.js';
-import { instant } from '../../lib/store.js';
+import { instant, type Instant, type Tx } from '../../lib/store.js';
 import {
   assertOperatorActive,
   assertUniquesFree,
@@ -181,7 +182,11 @@ export async function closeShift(
       CashierShiftStatus.CLOSED,
     );
 
-    const expectedCashMinor = addMinor(shift.openingFloatMinor, shift.cashSalesMinor);
+    // Cash paid out for refunds (payments-payCashRefund) left the drawer (docs/adr/0020).
+    const expectedCashMinor = subtractMinor(
+      addMinor(shift.openingFloatMinor, shift.cashSalesMinor),
+      shift.cashRefundsMinor ?? 0,
+    );
     const varianceMinor = subtractMinor(input.declaredCashMinor, expectedCashMinor);
 
     tx.update(Collections.CASHIER_SHIFTS, shift.id, {
@@ -287,7 +292,7 @@ export async function setCommissionRule(
   const id = deps.newId();
 
   return deps.store.runTransaction(async (tx) => {
-    await loadOperator(tx, input.operatorId);
+    const operator = await loadOperator(tx, input.operatorId);
     const existing = await tx.query<CommissionRuleDoc>(Collections.COMMISSION_RULES, [
       { field: 'operatorId', op: '==', value: input.operatorId },
     ]);
@@ -320,12 +325,22 @@ export async function setCommissionRule(
         effectiveTo: effectiveFrom,
       } as unknown as Record<string, unknown>);
     }
+    // H7: a rule that is already effective becomes the operator's active rule in the same
+    // transaction. A future-dated rule is picked up by `resolveCommissionRule` by date.
+    if (effectiveFrom.toMillis() <= now.toMillis() && operator.activeCommissionRuleId !== id) {
+      tx.update(Collections.OPERATORS, input.operatorId, {
+        activeCommissionRuleId: id,
+        updatedAt: now,
+        updatedBy: ctx.actor.uid,
+      });
+    }
 
     audit(tx, ctx, {
       action: 'payments.setCommissionRule',
       resourceType: 'commissionRule',
       resourceId: id,
       operatorId: input.operatorId,
+      crossTenant: ctx.actor.isPlatform,
       reason: input.reason,
       before: current ? { version: current.version } : null,
       after: { version, ticketPercentBp: input.ticketPercentBp },
@@ -333,4 +348,34 @@ export async function setCommissionRule(
 
     return { id, version };
   });
+}
+
+// ---------------------------------------------------------------- commission rule resolution
+
+/**
+ * The commission rule in force for an operator at `at`: the highest version whose
+ * `[effectiveFrom, effectiveTo)` contains `at` (H7, docs/adr/0020). Falls back to the
+ * operator's `activeCommissionRuleId` pointer only when the operator has no rule documents at
+ * all (legacy data). Call before any write in the transaction.
+ */
+export async function resolveCommissionRule(
+  tx: Pick<Tx, 'get' | 'query'>,
+  operator: OperatorDoc,
+  at: Instant,
+): Promise<CommissionRuleDoc | null> {
+  const rules = await tx.query<CommissionRuleDoc>(Collections.COMMISSION_RULES, [
+    { field: 'operatorId', op: '==', value: operator.id },
+  ]);
+  if (rules.length === 0) {
+    if (!operator.activeCommissionRuleId) return null;
+    return tx.get<CommissionRuleDoc>(Collections.COMMISSION_RULES, operator.activeCommissionRuleId);
+  }
+  const atMs = at.toMillis();
+  const effective = rules.filter(
+    (r) =>
+      r.effectiveFrom.toMillis() <= atMs &&
+      (r.effectiveTo === null || r.effectiveTo.toMillis() > atMs),
+  );
+  effective.sort((a, b) => b.version - a.version);
+  return effective[0] ?? null;
 }

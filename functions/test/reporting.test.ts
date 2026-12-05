@@ -340,6 +340,12 @@ describe('reporting-listTransactions', () => {
 
 describe('reporting settlements', () => {
   const period = { periodStart: '2026-03-01', periodEnd: '2026-03-31' };
+  // Settlement periods must be closed (end before today, Lusaka): run these in April.
+  beforeEach(() => {
+    env = makeEnv('2026-04-02T08:00:00.000Z');
+    seedOperator(env.store, 'op1');
+    seedOperator(env.store, 'op2');
+  });
 
   it('generates a statement from ledger entries and is idempotent', async () => {
     env.store.seed(Collections.LEDGER_ENTRIES, 'le1', ledger());
@@ -350,6 +356,16 @@ describe('reporting settlements', () => {
         id: 'le2',
         entryType: LedgerEntryType.OPERATOR_NET,
         amountMinor: 11_000,
+      }),
+    );
+    env.store.seed(
+      Collections.LEDGER_ENTRIES,
+      'le3',
+      ledger({
+        id: 'le3',
+        entryType: LedgerEntryType.PLATFORM_COMMISSION,
+        direction: LedgerDirection.DEBIT,
+        amountMinor: 1_000,
       }),
     );
 

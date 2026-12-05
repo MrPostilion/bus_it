@@ -28,6 +28,8 @@ import type {
   ParcelPaymentStatus,
   ParcelScanAction,
   ParcelStatus,
+  PaymentExceptionReason,
+  PaymentExceptionStatus,
   PaymentMethod,
   PaymentProviderId,
   PaymentPurpose,
@@ -509,6 +511,23 @@ export interface PaymentDoc extends Audited, TenantOwned {
   confirmedAt: TimestampLike | null;
   confirmedVia: 'WEBHOOK' | 'STATUS_QUERY' | 'COUNTER_CASH' | null;
   refundedMinor: number;
+  /**
+   * Sum of refunds REQUESTED / APPROVED / PROCESSING that are not yet COMPLETED or released.
+   * `refundedMinor + refundReservedMinor` never exceeds the amount received (docs/adr/0020).
+   * Absent on documents written before the field existed: read as 0.
+   */
+  refundReservedMinor?: number;
+  /**
+   * Amount the provider reported as received, in ngwee. Equals `amountMinor` on a normal
+   * success; differs on AMOUNT_MISMATCH. Refunds are capped at this value. Absent/null =
+   * not yet received (read `amountMinor` for SUCCESSFUL payments written before the field).
+   */
+  receivedAmountMinor?: number | null;
+  /** Set when a verified result could not confirm what it paid for (docs/adr/0020). */
+  exceptionReason?: PaymentExceptionReason | null;
+  exceptionStatus?: PaymentExceptionStatus | null;
+  /** When the provider charge was last requested; an INITIATED payment is charged at most once per retry window. */
+  chargeRequestedAt?: TimestampLike | null;
   providerFeeMinor: number;
   /** true when processed by the mock adapter; such payments never exist in production. */
   isMock: boolean;
@@ -562,6 +581,8 @@ export interface RefundDoc extends Audited, TenantOwned {
   providerRefundId: string | null;
   completedAt: TimestampLike | null;
   failureReason: string | null;
+  /** Cash refunds only: the OPEN cashier shift that paid the cash out (payments-payCashRefund). */
+  cashierShiftId?: string | null;
 }
 
 /** cashierShifts/{shiftId} */
@@ -575,6 +596,8 @@ export interface CashierShiftDoc extends Audited, TenantOwned {
   openingFloatMinor: number;
   /** Server-maintained (FieldValue.increment inside sale transactions). */
   cashSalesMinor: number;
+  /** Cash paid out of this drawer for approved refunds; expected cash = float + sales - refunds. */
+  cashRefundsMinor?: number;
   mobileMoneySalesMinor: number;
   ticketsSold: number;
   parcelsRegistered: number;

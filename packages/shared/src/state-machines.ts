@@ -9,6 +9,7 @@ import {
   OperatorStatus,
   ParcelStatus,
   PaymentStatus,
+  RefundStatus,
   SeatHoldStatus,
   TicketStatus,
   TripStatus,
@@ -103,7 +104,10 @@ export const PAYMENT_TRANSITIONS: TransitionTable<PaymentStatus> = {
   // A verified success after our local expiry is accepted (money moved) and routed to the
   // late-payment exception/refund workflow by the booking service.
   [PY.EXPIRED]: [PY.SUCCESSFUL],
-  [PY.FAILED]: [],
+  // A verified success after a local or provider failure (e.g. a charge timeout that the
+  // provider actually accepted) is accepted: money moved, so it is recorded and routed to the
+  // payment-exception workflow (docs/adr/0020). Never dropped.
+  [PY.FAILED]: [PY.SUCCESSFUL],
   [PY.SUCCESSFUL]: [PY.REFUND_PENDING],
   // REFUND_PENDING -> SUCCESSFUL when a refund request is rejected.
   [PY.REFUND_PENDING]: [PY.REFUNDED, PY.SUCCESSFUL],
@@ -111,6 +115,23 @@ export const PAYMENT_TRANSITIONS: TransitionTable<PaymentStatus> = {
 };
 export const canPaymentTransition = (from: PaymentStatus, to: PaymentStatus): boolean =>
   canTransition(PAYMENT_TRANSITIONS, from, to);
+
+const RF = RefundStatus;
+/**
+ * Refund lifecycle (docs/adr/0020). APPROVED reserves the amount on the payment before the
+ * provider is called; PROCESSING = provider accepted but has not completed; FAILED releases the
+ * reservation. COMPLETED, REJECTED and FAILED are terminal.
+ */
+export const REFUND_TRANSITIONS: TransitionTable<RefundStatus> = {
+  [RF.REQUESTED]: [RF.APPROVED, RF.REJECTED],
+  [RF.APPROVED]: [RF.PROCESSING, RF.COMPLETED, RF.FAILED],
+  [RF.PROCESSING]: [RF.COMPLETED, RF.FAILED],
+  [RF.COMPLETED]: [],
+  [RF.REJECTED]: [],
+  [RF.FAILED]: [],
+};
+export const canRefundTransition = (from: RefundStatus, to: RefundStatus): boolean =>
+  canTransition(REFUND_TRANSITIONS, from, to);
 
 const TK = TicketStatus;
 export const TICKET_TRANSITIONS: TransitionTable<TicketStatus> = {
