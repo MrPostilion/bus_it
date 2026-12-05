@@ -57,6 +57,11 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  - variable: NEXT_PUBLIC_RECAPTCHA_ENTERPRISE_SITE_KEY
+    value: '6Ldr2D8uAAAAAD8UTklCFk40bC7M-o6tkXB_5IJ-'
+    availability:
+      - BUILD
+      - RUNTIME
   - variable: NEXT_PUBLIC_APPCHECK_DEBUG
     value: 'false'
     availability:
